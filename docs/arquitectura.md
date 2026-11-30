@@ -154,7 +154,7 @@ Un solo proyecto, rutas agrupadas por dominio en `bootstrap/app.php`:
 | Staging | `dev.buza.click` | `gestion-dev.buza.click` |
 | Producción | `buza.click` | `gestion.buza.click` |
 
-- La cookie de sesión se limita a `GESTION_DOMAIN` (`SESSION_DOMAIN`); el sitio público no necesita sesión de usuario.
+- La cookie de sesión es **host-only** (`SESSION_DOMAIN=null`): el navegador solo la envía al host que la emitió, así que la sesión de `gestion.*` nunca viaja al sitio público ni a otros subdominios. El sitio público no necesita sesión de usuario.
 - `www.buza.click` redirige 301 a `buza.click`.
 - El sitio nunca genera URLs al dominio de gestión.
 - URLs en español (lo ve el usuario), nombres de ruta en inglés: `Route::get('/caja/abrir', …)->name('cash-sessions.create')`.
@@ -373,8 +373,9 @@ Sin cambios de esquema en ventas: se agregan tablas de stock y listeners `Decrem
 ### 8.1 Generación en servidor
 - `TicketDocumentBuilder` convierte una venta (cliente, copia de caja, reimpresión) o un corte en un `TicketDocument` neutral: lista de bloques (logo, texto centrado, línea separadora, fila clave/valor, texto en negrita, corte). Toma ancho de papel de la sucursal, leyenda y datos fiscales de `settings`.
 - `HtmlTicketRenderer` → vista Blade con CSS `@page { size: 58mm auto; margin: 0 }` y contenido a 48 mm (o 80/72 mm).
-- `EscPosTicketRenderer` → bytes ESC/POS con `mike42/escpos-php` sobre un `DummyPrintConnector` (en memoria): inicialización, codificación de caracteres para acentos (página de códigos de la impresora; verificar con la MP210 en la página de prueba), logo rasterizado a 384 puntos de ancho (cacheado), 32 columnas en fuente A para 58 mm (48 para 80 mm), corte de papel si la impresora lo soporta. Se entrega como base64.
-- **Compatibilidad de `mike42/escpos-php`**: al instalarlo se valida contra PHP 8.3 (instalación sin conflictos, sin *deprecations* en las pruebas de `EscPosTicketRenderer` y página de prueba correcta en la MP210). Si falla, se reemplaza por un generador ESC/POS propio en `app/Services/Printing` (comandos de inicialización, texto, alineación, negrita, raster de imagen `GS v 0` y corte) detrás de la misma interfaz del renderer, sin cambios para el resto de la app.
+- `EscPosTicketRenderer` → bytes ESC/POS con `mike42/escpos-php` sobre un `MemoryPrintConnector` (en memoria; `DummyPrintConnector` está deprecado desde la v5): inicialización, codificación de caracteres para acentos con la página de códigos **CP850**, logo rasterizado a 384 puntos de ancho (cacheado), 32 columnas en fuente A para 58 mm (48 para 80 mm), corte de papel si la impresora lo soporta. Se entrega como base64.
+- **Página de códigos (pendiente de validar en hardware)**: en la prueba de compatibilidad, el perfil `default` codifica á=`A0`, í=`A1`, ñ=`A4`, valores que coinciden en CP437 y CP850. Que la MP210 imprima correctamente los acentos con CP850 (incluidos É, Ñ, ü, ¿, ¡, cuyos códigos sí difieren entre páginas) **se valida con la MP210 real** usando la página de prueba de `/impresion`, antes de dar por cerrada la impresión. Si la impresora usa otra página, se ajusta el perfil de capacidades o se envía `ESC t n` explícito.
+- **Compatibilidad de `mike42/escpos-php`**: validada el 2026-11-29 con la **v5.0** en PHP 8.3 (`tests/Unit/Printing/EscPosLibraryTest.php` pasa con `--fail-on-deprecation`; requiere `ext-intl`, `ext-zlib` y GD para el logo). Se vuelve a validar en cada actualización mayor de la librería. Si en algún momento deja de ser compatible, se reemplaza por un generador ESC/POS propio en `app/Services/Printing` (comandos de inicialización, texto, alineación, negrita, raster de imagen `GS v 0` y corte) detrás de la misma interfaz del renderer, sin cambios para el resto de la app.
 - Ambos renderers consumen el mismo `TicketDocument`, así el contenido es idéntico en los dos formatos (DRY). Hay pruebas que comparan el texto de ambos.
 
 ### 8.2 Drivers en el cliente (`resources/js/printing`)
@@ -383,7 +384,7 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 | Driver | Dispositivo | Cómo imprime | Impresión doble |
 |---|---|---|---|
 | `browser` (default) | PC Windows, impresora USB | Abre la vista HTML en un iframe oculto y llama `print()`. | Dos diálogos seguidos: cliente, al terminar (`afterprint`) la copia de caja. |
-| `rawbt` | Tablet Android, Bluetooth | Pide `formato=escpos` y navega a `rawbt:base64,<datos>` (la app RawBT recibe el intent y envía a la impresora sin diálogo). | Un solo payload `ticket-doble` (cliente + corte + caja). |
+| `rawbt` | Tablet Android, Bluetooth | Pide `formato=escpos` y navega a `intent:base64,<datos>#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;` (Chrome entrega el intent a la app RawBT, que imprime sin diálogo). Es el mismo formato que genera `RawbtPrintConnector` de la librería; el servidor solo entrega el base64 y el cliente arma la URL. | Un solo payload `ticket-doble` (cliente + corte + caja). |
 | `qztray` (futuro) | PC | WebSocket local de QZ Tray con datos raw ESC/POS. Requiere instalar QZ Tray y firmar peticiones con certificado propio. | Dos trabajos seguidos. |
 
 - La elección se guarda en `localStorage` (`buza.printer.driver`) del dispositivo desde `/impresion`; si no existe o `localStorage` falla, se usa `browser`.
@@ -402,12 +403,12 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 
 | Requisito | Implementación |
 |---|---|
-| Login, rate limit, bloqueo | Laravel Fortify. `RateLimiter::for('login')`: 5/min por `username|ip` + 20/min por IP. Bloqueo de 15 min registrando evento `locked`. |
+| Login, rate limit, bloqueo | Laravel Fortify con login por `username` (normalizado a minúsculas), sin registro público y solo en el dominio de gestión. Implementado en la base: `RateLimiter::for('login')` 5/min por `username|ip`. **Pendiente de AUT-02 (módulo de autenticación):** límite adicional de 20/min por IP y bloqueo temporal de 15 min registrando el evento `locked`. |
 | 2FA | Fortify TOTP + códigos de recuperación. Obligatorio para admin (middleware `RequireTwoFactorForAdmins` redirige a `/seguridad/2fa` si `two_factor_confirmed_at` es nulo); opcional para staff. |
-| Recuperación de contraseña | Fortify `resetPasswords` con broker que solo envía a usuarios admin activos; respuesta idéntica exista o no el usuario. SMTP de Hostinger. |
+| Recuperación de contraseña | Fortify `resetPasswords` con broker que solo envía a usuarios admin activos; respuesta idéntica exista o no el usuario. SMTP de Hostinger. **Pendiente (módulo de autenticación, P-14):** en la base la feature está habilitada sin vistas y sin restricción de rol; la restricción a admin se implementa junto con la columna `role`. |
 | Contraseña temporal | `must_change_password` + middleware `EnsurePasswordChanged`. |
 | Sesiones | `SESSION_DRIVER=database`; expiración por `SESSION_LIFETIME` + inactividad por rol en middleware; `session()->regenerate()` en login y al cambiar de modo. Desactivar usuario borra sus filas en `sessions`. |
-| Cookies | `SESSION_SECURE_COOKIE=true`, `http_only=true`, `same_site=lax`, `SESSION_DOMAIN=<gestión>`. |
+| Cookies | `SESSION_SECURE_COOKIE=true`, `http_only=true`, `same_site=lax`, `SESSION_DOMAIN=null` (host-only). |
 | HTTPS | Redirección en `.htaccess` + `URL::forceScheme('https')` fuera de local + HSTS. |
 | Cabeceras | Middleware `SecurityHeaders`: HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, CSP (10.1). |
 | No indexar gestión | Middleware `NoIndex` (`X-Robots-Tag`), meta en layout, `robots.txt` propio. |
@@ -419,7 +420,7 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 - Se usa el paquete npm **`@alpinejs/csp`** en lugar de `alpinejs`. El build estándar evalúa expresiones con `new Function()` y obligaría a `unsafe-eval`; el build CSP no.
 - Consecuencia de diseño: los atributos Alpine en Blade solo referencian **propiedades y métodos** de componentes registrados con `Alpine.data()` en `resources/js/components/*`. Nada de expresiones JS inline (`x-on:click="count++"`, operadores, llamadas con lógica): se escribe `x-on:click="increment"` y la lógica vive en el componente.
 - Los datos iniciales de un componente se pasan por atributos `data-*` o un `<script type="application/json">` leído por el componente (no ejecutable), nunca con `<script>` inline.
-- CSP base de la gestión: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'`. Ajustes previstos: iframe de mapas de Google en el sitio público (`frame-src https://www.google.com`), `connect-src wss://localhost.qz.io:8181` cuando llegue QZ Tray. El esquema `rawbt:` es navegación, no requiere excepción de CSP.
+- CSP base de la gestión: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'`. Ajustes previstos: iframe de mapas de Google en el sitio público (`frame-src https://www.google.com`), `connect-src wss://localhost.qz.io:8181` cuando llegue QZ Tray. La URL `intent:base64,…#Intent;scheme=rawbt;…` de RawBT es navegación, no requiere excepción de CSP.
 - Tailwind genera CSS estático vía Vite: no hay estilos inline que requieran `unsafe-inline` (evitar atributos `style=`; usar clases).
 
 ## 11. Configuración y entornos
@@ -455,7 +456,7 @@ El ancho efectivo de cada ticket es `branches.ticket_paper_width`.
 | `SITE_DOMAIN` | `buza.localhost` | `dev.buza.click` | `buza.click` |
 | `GESTION_DOMAIN` | `gestion.buza.localhost` | `gestion-dev.buza.click` | `gestion.buza.click` |
 | `SESSION_DRIVER` | database | database | database |
-| `SESSION_DOMAIN` | `gestion.buza.localhost` | `gestion-dev.buza.click` | `gestion.buza.click` |
+| `SESSION_DOMAIN` | `null` (host-only) | `null` (host-only) | `null` (host-only) |
 | `SESSION_SECURE_COOKIE` | false | true | true |
 | `QUEUE_CONNECTION` | sync | sync | sync |
 | `CACHE_STORE` | database | database | database |
@@ -472,18 +473,93 @@ El ancho efectivo de cada ticket es `branches.ticket_paper_width`.
 ```mermaid
 flowchart LR
     F[feature/* o bugfix/*<br/>desde develop] -->|PR + pruebas verdes| D[develop]
-    D -->|deploy| ST[Staging<br/>dev.buza.click<br/>gestion-dev.buza.click]
+    D -->|scripts/deploy.sh<br/>DEPLOY_BRANCH=develop| ST[Staging<br/>dev.buza.click<br/>gestion-dev.buza.click]
     ST -->|validación manual| M[main]
-    M -->|deploy| PR[Producción<br/>buza.click<br/>gestion.buza.click]
+    M -->|scripts/deploy.sh<br/>DEPLOY_BRANCH=main| PR[Producción<br/>buza.click<br/>gestion.buza.click]
 ```
 
 - Todo trabajo se hace en `feature/*` o `bugfix/*` creados desde `develop`. Nunca commits ni push directos a `main`.
-- `main` solo recibe merges desde `develop` después de validar en staging. Nunca se despliega a producción desde una rama de funcionalidad ni desde la PC local.
+- `main` solo recibe merges desde `develop` después de validar en staging.
+- Nunca se despliega una rama de funcionalidad ni código sin commit: el deploy publica únicamente el commit de `develop` (staging) o `main` (producción) que ya está en `origin`. El flujo temporal se lanza desde WSL (§13.1), pero el código que llega al servidor siempre sale del repositorio, no de la copia de trabajo.
 - Etiquetas de versión (`vX.Y.Z`) en `main`.
 
 ## 13. Despliegue en Hostinger (hosting compartido)
 
 Plan Unlimited con SSH, Composer y Git disponibles. Sin root ni procesos permanentes.
+
+### 13.1 Flujo vigente (temporal): deploy manual desde WSL
+
+`scripts/deploy.sh`, ejecutado desde WSL. Se usa mientras no exista el flujo de §13.2.
+
+**Estructura en el servidor**
+```
+~/apps/buza-prod/            clon de git del repo (rama main), con su .env y storage/
+~/apps/buza-staging/         clon de git del repo (rama develop), con su .env y storage/
+~/backups/                   respaldos de BD (700), fuera de cualquier carpeta pública
+~/.my.cnf                    credenciales de MariaDB para mysqldump (600)
+~/domains/buza.click/public_html                -> ~/apps/buza-prod/public
+<carpeta del subdominio gestion.buza.click>     -> ~/apps/buza-prod/public
+~/domains/dev.buza.click/public_html            -> ~/apps/buza-staging/public
+<carpeta del subdominio gestion-dev.buza.click> -> ~/apps/buza-staging/public
+```
+`public_html` apunta a `public/` de Laravel (symlink). Ambos dominios de cada entorno sirven el mismo `public/`; Laravel distingue por host.
+
+**Guardas (el script se detiene si alguna falla)**
+1. La rama local es `DEPLOY_BRANCH` (`main` por defecto; `develop` para staging).
+2. El árbol de trabajo está limpio (sin cambios sin commit, ni preparados).
+3. El HEAD local coincide con `origin/<rama>` (así los assets compilados corresponden al código que publicará el servidor).
+4. Tras el `git pull`, el servidor queda exactamente en ese mismo commit.
+5. El respaldo de la BD se generó y verificó; sin respaldo no se migra.
+6. `set -euo pipefail`: cualquier comando fallido detiene el deploy.
+
+**Pasos**
+1. Local: guardas 1–3 y `npm run build`.
+2. `rsync` de `public/build/` al servidor (sin `--delete`, para no romper páginas servidas por el código anterior durante el deploy).
+3. SSH: `git pull --ff-only` + guarda 4; `composer install --no-dev --optimize-autoloader --no-scripts`; `php artisan package:discover`.
+4. SSH: respaldo de BD (abajo).
+5. SSH: `php artisan migrate --force`; `config:cache`, `route:cache`, `view:cache`.
+6. Local: `curl --fail` a `/up` del dominio de gestión.
+
+**Uso**
+```bash
+# Staging
+DEPLOY_ENV=staging DEPLOY_BRANCH=develop DEPLOY_PATH=apps/buza-staging \
+HEALTH_URL=https://gestion-dev.buza.click/up scripts/deploy.sh
+
+# Producción (desde main, después de validar en staging)
+scripts/deploy.sh
+```
+Requisitos locales: alias SSH `buza-hostinger` en `~/.ssh/config` con llave (sin contraseña interactiva), `rsync`, dependencias npm instaladas. En el servidor: `php` de consola en 8.3 y `composer` en el `PATH`.
+
+**Respaldo antes de migrar**
+- `mysqldump --single-transaction --quick --routines --triggers --no-tablespaces <DB_DATABASE> | gzip -9` a `~/backups/buza-<entorno>-<AAAAMMDD-HHMMSS>.sql.gz` (permisos 600). `--no-tablespaces` porque el usuario de hosting compartido no tiene el privilegio `PROCESS`.
+- El nombre de la base se lee de `DB_DATABASE` en el `.env` del entorno; las credenciales, de `~/.my.cnf`.
+- Se escribe primero a un archivo temporal `.partial`, se verifica (`gzip -t` y contenido no vacío) y solo entonces se renombra. Si algo falla, se borra únicamente el temporal y el deploy se detiene antes de `migrate`.
+- Se conservan los últimos 14 respaldos por entorno (`BACKUP_KEEP`); los de otros entornos no se tocan.
+- Restaurar: `gunzip -c ~/backups/buza-prod-<fecha>.sql.gz | mysql --defaults-extra-file=~/.my.cnf <DB_DATABASE>`.
+
+**Crear `~/.my.cnf` en el servidor (una vez por cuenta)**
+```bash
+umask 077
+cat > ~/.my.cnf <<'EOF'
+[client]
+user=<usuario de MariaDB de hPanel>
+password=<contraseña>
+host=localhost
+EOF
+chmod 600 ~/.my.cnf
+mysql --defaults-extra-file=~/.my.cnf -e 'SELECT 1'   # verificación
+```
+Si producción y staging usan usuarios distintos, cada entorno necesita su propio archivo. El script solo admite `~/.my.cnf`, así que en ese caso hay que usar un solo usuario con permisos sobre ambas bases, o ampliar el script.
+
+**Limitaciones conocidas del flujo temporal**
+- No es atómico: durante `composer install` y `migrate` el código nuevo y el viejo pueden convivir unos segundos.
+- Sin rollback automático: se revierte con `git checkout <commit anterior>` en el servidor + restaurar el respaldo si la migración cambió datos.
+- Las pruebas no corren en el servidor ni en CI: se ejecutan en local antes del merge.
+
+### 13.2 Meta obligatoria antes de operar las tiendas en producción: GitHub Actions + releases atómicos
+
+Este flujo debe estar funcionando **antes de que Pádel o Reforma operen con el sistema en producción**. A partir de ahí, `scripts/deploy.sh` deja de usarse para producción.
 
 **Estructura en el servidor**
 ```
@@ -493,29 +569,28 @@ Plan Unlimited con SSH, Composer y Git disponibles. Sin root ni procesos permane
     shared/storage/           storage persistente (imágenes, logs, framework)
     current -> releases/…     symlink a la versión activa
 ~/apps/buza-staging/          misma estructura
-~/domains/buza.click/public_html               -> ~/apps/buza-production/current/public
-<carpeta del subdominio gestion.buza.click>    -> ~/apps/buza-production/current/public
-~/domains/dev.buza.click/public_html           -> ~/apps/buza-staging/current/public
-<carpeta del subdominio gestion-dev.buza.click> -> ~/apps/buza-staging/current/public
+public_html (ambos dominios)  -> ~/apps/buza-<entorno>/current/public
 ```
-`public_html` apunta a `public/` de Laravel (symlink). Ambos dominios de cada entorno sirven el mismo `public/`; Laravel distingue por host.
 
-**Proceso de deploy (GitHub Actions)**
+**Proceso**
 1. Disparo: push a `develop` → staging; tag en `main` → producción (con aprobación manual del environment).
 2. CI: `composer install`, `npm ci && npm run build`, `php artisan test` (Pest contra MariaDB de servicio).
 3. Empaquetar artefacto (código + `public/build`, sin `node_modules`, sin `.env`).
 4. Subir por SSH a `releases/<timestamp>`.
-5. En el servidor: enlazar `shared/.env` y `shared/storage`; `composer install --no-dev --optimize-autoloader`; `php artisan migrate --force`; `php artisan config:cache route:cache view:cache event:cache`; `php artisan storage:link` (primera vez).
-6. Cambiar symlink `current` (atómico) y conservar las últimas 3 releases para rollback.
-7. Respaldo de BD antes de migrar en producción.
+5. En el servidor: enlazar `shared/.env` y `shared/storage`; `composer install --no-dev --optimize-autoloader`; respaldo de BD (mismo procedimiento que §13.1); `php artisan migrate --force`; `php artisan config:cache route:cache view:cache event:cache`; `php artisan storage:link` (primera vez).
+6. Cambiar symlink `current` (atómico), verificar `/up` y conservar las últimas 3 releases para rollback.
 
 **Puesta en marcha de producción**
 1. Deploy inicial, `buza:create-admin`, seeders de catálogo y sucursales.
 2. `php artisan buza:import-legacy <ruta a buza.db> --branch=PAD` (ensayado antes en staging con el mismo archivo) y revisión del reporte.
 3. Validación de totales por día contra el legacy antes de abrir la operación.
+4. Confirmar que el flujo de §13.2 está activo para producción.
 
 **Cron (hPanel)**
 ```
+# Flujo vigente (§13.1)
+* * * * * /usr/bin/php ~/apps/buza-prod/artisan schedule:run >> /dev/null 2>&1
+# Con releases atómicos (§13.2)
 * * * * * /usr/bin/php ~/apps/buza-production/current/artisan schedule:run >> /dev/null 2>&1
 ```
 
@@ -541,7 +616,7 @@ Plan Unlimited con SSH, Composer y Git disponibles. Sin root ni procesos permane
 
 | Paquete | Uso |
 |---|---|
-| `laravel/fortify` | Login, throttling, 2FA TOTP, recuperación de contraseña (admin), cambio de contraseña (vistas propias en Blade). |
+| `laravel/fortify` | Login, throttling, 2FA TOTP, recuperación de contraseña (admin), cambio de contraseña (vistas propias en Blade). Desde la v1.44 instala como dependencia obligatoria `laravel/passkeys` (pre-1.0) y librerías WebAuthn; la feature `passkeys()` **no** se habilita y su tabla no se crea. |
 | `intervention/image` (v3) | Redimensionar y convertir a WebP. |
 | `mike42/escpos-php` | Generar bytes ESC/POS (incluido logo rasterizado) en memoria. Validar compatibilidad con PHP 8.3 al instalar; si falla, generador propio en `app/Services/Printing` (sección 8.1). |
 | `barryvdh/laravel-dompdf` | PDF del talonario. |

@@ -130,7 +130,7 @@
   - ESC/POS (bytes en base64), con ancho de línea según el papel (58 mm: 384 puntos, 32 caracteres por línea en fuente A; 80 mm: 576 puntos, 48 caracteres).
 - **TIC-07** Drivers de impresión intercambiables:
   1. **Navegador**: diálogo de impresión con el HTML (PC Windows con impresora USB). La impresión doble se hace con dos diálogos seguidos.
-  2. **RawBT**: Android con impresora Bluetooth; envía los bytes ESC/POS a la app RawBT mediante su esquema `rawbt:` sin diálogo. La impresión doble se envía seguida (cliente, corte de papel, caja).
+  2. **RawBT**: Android con impresora Bluetooth; envía los bytes ESC/POS a la app RawBT mediante un intent de Android (`intent:base64,…#Intent;scheme=rawbt;…`) sin diálogo. La impresión doble se envía seguida (cliente, corte de papel, caja).
   3. **QZ Tray**: PC, mejora futura; misma salida ESC/POS, envío seguido.
 - **TIC-08** Pantalla "Configuración de impresión" por dispositivo: elegir driver, imprimir página de prueba. La elección se guarda en `localStorage` del dispositivo; si no hay elección, se usa el driver Navegador.
 - **TIC-09** Impresora de referencia: Easytime MP210 (58 mm, área imprimible 48 mm, 384 puntos, 203 dpi, ESC/POS, USB + Bluetooth). El ancho es parametrizable por sucursal (58/80).
