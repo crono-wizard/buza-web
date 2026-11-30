@@ -1,17 +1,21 @@
 # Requisitos — BUZA web
 
 > Combina el comportamiento actual (`docs/inventario-legacy.md`) con las decisiones tomadas para la versión web.
-> Las preguntas abiertas están al final (sección 6) con identificador `P-xx`; los requisitos que dependen de ellas lo indican.
+> Las decisiones sobre las antiguas preguntas abiertas están en la sección 6 (`P-xx`); las preguntas que siguen abiertas, en la sección 7.
 
 ## 1. Alcance
 
 **Dentro de esta versión**
 - Sitio público administrable en `buza.click`.
-- Aplicación de gestión en `gestion.buza.click`: login seguro, POS multi-sucursal, sesiones de caja, tickets, reportes, administración de sucursales, usuarios, catálogo, precios y sitio web.
+- Aplicación de gestión en `gestion.buza.click`: login seguro, POS multi-sucursal, sesiones de caja con movimientos de efectivo, tickets en HTML y ESC/POS con drivers de impresión intercambiables, reportes, administración de sucursales, usuarios, catálogo, precios y sitio web.
+- Plan B sin internet: talonario físico imprimible (PDF) y captura posterior de ventas manuales.
+- Migración del historial de `buza.db` a la sucursal Pádel (`PAD`).
 
 **Fuera de esta versión** (el diseño debe permitirlos sin rediseñar)
 - Inventario / control de stock (se conectará a `SaleCompleted`).
-- Operación offline.
+- Operación offline de la aplicación (se cubre con el talonario físico).
+- Impresión con QZ Tray (driver previsto como mejora futura).
+- Impresión desde iPad / iOS (la impresora no soporta AirPrint).
 - Facturación electrónica.
 - Pedidos en línea desde el sitio público.
 
@@ -19,161 +23,216 @@
 
 | Término | Definición |
 |---|---|
-| Sucursal (`branch`) | Tienda física. Tiene código corto (ej. `CEN`) usado en el folio. |
+| Sucursal (`branch`) | Tienda física. Tiene código corto (`PAD`, `REF`) usado en el folio. |
 | Sucursal activa | La sucursal sobre la que opera el usuario en su sesión actual. |
-| Producto / tipo de helado | Natural, Sabor, Combinado. No afecta el precio (regla legacy). |
+| Producto / tipo de helado | Natural, Sabor, Combinado. No afecta el precio. |
 | Tamaño | Chico, Grande, … |
 | Modalidad de toppings | `none` (sin toppings), `sweet` (Endulzados), `healthy` (Sanísimos), `mixed` (Mixto: de ambas categorías). En la UI se rotula "Mixto" para no confundir con el tipo "Combinado". |
 | Categoría de topping | Endulzados o Sanísimos. Un topping puede pertenecer a ambas. |
-| Extra | Topping adicional a los incluidos; su precio depende de la categoría. |
+| Extra | Topping adicional a los incluidos; su precio depende de la categoría. Cada extra cobrado corresponde a un topping elegido. |
 | Pago mixto | Parte efectivo, parte tarjeta (legacy: "combinado"). |
 | Venta | Cabecera con folio, sucursal, usuario, sesión de caja, totales y pago. |
 | Línea de venta | Un helado dentro de la venta, con sus toppings. |
 | Sesión de caja | Periodo entre apertura y cierre de caja (corte). |
+| Movimiento de efectivo | Retiro o gasto registrado dentro de una sesión de caja; resta al efectivo esperado. |
+| Folio regular | Consecutivo del sistema por sucursal: `PAD-000123`. |
+| Folio manual | Folio preimpreso del talonario, serie separada por sucursal: `PAD-M-0001`. |
+| Folio legacy | Folio asignado en la migración a ventas con folio inválido o duplicado: `LEG-000001`. |
+| Venta manual | Venta hecha con talonario durante una caída y capturada después por un admin (`is_manual`). |
+| Venta legacy | Venta migrada desde `buza.db` (`is_legacy`). |
+| Driver de impresión | Mecanismo con el que un dispositivo imprime: diálogo del navegador, RawBT o QZ Tray. |
 | Modo Administración / Modo Venta | Contextos de trabajo del admin. |
 
 ## 3. Requerimientos funcionales
 
 ### 3.1 Autenticación y sesión (AUT)
-- **AUT-01** Login por nombre de usuario y contraseña en `gestion.buza.click` (P-14 para email).
+- **AUT-01** Login por nombre de usuario y contraseña en `gestion.buza.click`.
 - **AUT-02** Rate limiting: máximo 5 intentos por minuto por combinación usuario+IP y 20 por IP; tras superar el límite, bloqueo temporal de 15 minutos con mensaje genérico.
-- **AUT-03** 2FA TOTP obligatorio para rol `admin`: un admin sin 2FA confirmado solo puede acceder a la pantalla de configuración de 2FA. Se entregan códigos de recuperación.
+- **AUT-03** 2FA TOTP obligatorio para rol `admin`: un admin sin 2FA confirmado solo puede acceder a la pantalla de configuración de 2FA. Se entregan códigos de recuperación. Para `staff` el 2FA es opcional (lo activa el propio usuario).
 - **AUT-04** Tras autenticar: si el usuario tiene una sola sucursal asignada, entra directo con ella como activa; si tiene varias, elige sucursal; si no tiene ninguna y es staff, se rechaza el acceso con mensaje.
 - **AUT-05** El admin entra por defecto en modo Administración (no requiere sucursal activa). Puede cambiar a modo Venta eligiendo sucursal.
-- **AUT-06** Expiración de sesión por inactividad (propuesta: 120 min staff, 30 min admin; configurable) y cierre de sesión manual.
+- **AUT-06** Expiración de sesión por inactividad (120 min staff, 30 min admin; configurable) y cierre de sesión manual. Sesiones almacenadas en base de datos (`SESSION_DRIVER=database`).
 - **AUT-07** Cambio de contraseña propio (requiere la actual). Política mínima: 10 caracteres.
 - **AUT-08** Usuarios creados o reseteados por un admin reciben contraseña temporal aleatoria (mostrada una sola vez) y deben cambiarla en el primer acceso.
-- **AUT-09** Usuario desactivado no puede iniciar sesión; sus sesiones abiertas se invalidan.
+- **AUT-09** Usuario desactivado no puede iniciar sesión; sus sesiones abiertas se invalidan (borrado de sus filas en `sessions`).
 - **AUT-10** Bitácora de logins: usuario (o username intentado), IP, user agent, sucursal elegida, resultado (éxito / fallo / bloqueo) y fecha.
+- **AUT-11** Recuperación de contraseña por correo solo para `admin` (SMTP de Hostinger); el admin debe tener email registrado. El staff no tiene recuperación por correo: la contraseña la resetea un admin (AUT-08). La pantalla de recuperación responde igual exista o no el usuario.
 
 ### 3.2 Sucursales (SUC) — admin
-- **SUC-01** CRUD de sucursales: nombre, código de folio (3 letras, único, inmutable una vez que tenga ventas), dirección, teléfono, WhatsApp, horario, URL/embebido de mapa, coordenadas opcionales, orden, activa, visible en sitio.
+- **SUC-01** CRUD de sucursales: nombre, código de folio (3 letras, único, inmutable una vez que tenga ventas), dirección, teléfono, WhatsApp, horario, URL/embebido de mapa, coordenadas opcionales, orden, activa, visible en sitio, ancho de papel de ticket (58 u 80 mm, default 58), serie de folio manual (default `<código>-M`).
 - **SUC-02** Desactivar una sucursal impide operar en ella (no se puede elegir como activa) sin borrar su historial.
-- **SUC-03** Cada sucursal tiene su propio consecutivo de folio.
+- **SUC-03** Cada sucursal tiene su propio consecutivo de folio regular, que nunca reinicia, y su propia serie de folio manual.
+- **SUC-04** Sucursales iniciales: Pádel (`PAD`) y Reforma (`REF`).
 
 ### 3.3 Usuarios (USR) — admin
-- **USR-01** CRUD de usuarios: nombre, username único, rol (`admin` | `staff`), activo.
+- **USR-01** CRUD de usuarios: nombre, username único, email (obligatorio para admin), rol (`admin` | `staff`), activo.
 - **USR-02** Asignar una o varias sucursales a un usuario (muchos a muchos).
 - **USR-03** Desactivar/reactivar (baja lógica). Un admin no puede desactivarse a sí mismo ni dejar el sistema sin ningún admin activo.
 - **USR-04** Resetear contraseña (AUT-08) y resetear 2FA de otro usuario.
 - **USR-05** Ver último acceso y bitácora de logins por usuario.
+- **USR-06** Permiso por usuario "Puede registrar movimientos de efectivo" (toggle, solo aplica a staff; los admin siempre pueden).
 
 ### 3.4 Catálogo (CAT) — admin
-- **CAT-01** Productos (tipos de helado): nombre, descripción, imagen, orden, activo, "mostrar en sitio".
+- **CAT-01** Productos (tipos de helado): nombre, descripción, imagen, orden, activo, "mostrar en sitio". Los tres productos actuales (Natural, Sabor, Combinado) no afectan el precio.
 - **CAT-02** Tamaños: nombre, orden, activo. Nombre único.
 - **CAT-03** Toppings: nombre, una o ambas categorías, activo. Elimina la duplicación legacy.
 - **CAT-04** Categorías de topping fijas (Endulzados, Sanísimos) con precio base de extra.
 - **CAT-05** Desactivar en lugar de borrar cualquier elemento referenciado por ventas.
-- **CAT-06** El staff solo consulta el catálogo dentro del POS (cambio respecto al legacy, donde cualquiera editaba toppings).
+- **CAT-06** El staff solo consulta el catálogo dentro del POS.
 
 ### 3.5 Precios (PRE) — admin
-- **PRE-01** Matriz de precio base por tamaño × modalidad, con número de toppings incluidos (modalidad `none` tiene 0 incluidos).
+- **PRE-01** Matriz de precio base por tamaño × modalidad, con número de toppings incluidos (modalidad `none` tiene 0 incluidos). Los incluidos son globales: no varían por sucursal.
 - **PRE-02** Precio base de extra por categoría de topping.
-- **PRE-03** Override opcional por sucursal del precio de cada combinación tamaño × modalidad y del precio de extra por categoría. Sin override se usa el precio base (P-06 para incluidos).
+- **PRE-03** Override opcional por sucursal del **precio** de cada combinación tamaño × modalidad y del **precio de extra** por categoría. Sin override se usa el precio base.
 - **PRE-04** Pantalla por sucursal que muestre precio base, override y precio efectivo, resaltando diferencias.
 - **PRE-05** Acción "Aplicar precio base a todas": elimina los overrides (de un precio concreto o de todos) en todas las sucursales, con confirmación.
 - **PRE-06** Cambios de precio no afectan ventas ya registradas (las líneas guardan precios congelados).
+- **PRE-07** Si en el futuro hay productos con precio propio, se agrega `product_id` a la matriz de precios sin rediseñar el resto.
 
 ### 3.6 Punto de venta (POS) — staff y admin en modo Venta
-- **POS-01** Requiere sucursal activa y sesión de caja abierta en esa sucursal (según la regla vigente, ver CAJ-07). Si no hay, ofrece abrirla.
-- **POS-02** Configurar línea: producto, tamaño, modalidad; si la modalidad no es `none`, elegir toppings incluidos (hasta el número permitido; en `mixed` se listan toppings de ambas categorías sin duplicados), cantidad de extras por categoría (0–10) y cuáles (P-12), nota libre.
+- **POS-01** Requiere sucursal activa y sesión de caja abierta en esa sucursal. Si no hay, ofrece abrirla (staff y admin en modo Venta pueden abrirla). Si hay una sesión de un día anterior sin cerrar, el POS se bloquea hasta cerrarla (CAJ-09).
+- **POS-02** Configurar línea: producto, tamaño, modalidad; si la modalidad no es `none`, elegir toppings incluidos (hasta el número permitido; en `mixed` se listan toppings de ambas categorías sin duplicados), cantidad de extras por categoría (0–10) y **obligatoriamente un topping por cada extra cobrado**; nota libre.
 - **POS-03** Desglose en vivo con precios efectivos de la sucursal activa.
 - **POS-04** Orden con varias líneas; quitar líneas; cancelar orden con confirmación.
-- **POS-05** Descuento opcional por orden: porcentaje (0–100) o monto (≤ subtotal). El descuento total se redondea a pesos enteros y se prorratea entre líneas proporcionalmente al subtotal, redondeando a pesos y asignando el residuo a la última línea (regla legacy). Permisos y motivo: P-05.
+- **POS-05** Descuento opcional por orden, para staff y admin:
+  - Tipo porcentaje (0–100) o monto (≤ subtotal); **motivo obligatorio**.
+  - El descuento total se redondea a pesos enteros y se prorratea entre líneas proporcionalmente al subtotal, redondeando a pesos y asignando el residuo a la última línea (regla legacy).
+  - Tope configurable por el admin como porcentaje máximo del subtotal; por defecto sin tope. El tope aplica al staff; el admin no tiene tope.
+  - Todo descuento queda en bitácora y en el corte (conteo, monto y motivo).
 - **POS-06** Método de pago: efectivo, tarjeta o mixto. En mixto, efectivo + tarjeta debe ser exactamente igual al total (validado en servidor). En efectivo se puede capturar el monto recibido y se muestra el cambio (opcional).
-- **POS-07** Al confirmar la venta, **el servidor**: recalcula todos los importes a partir del catálogo (ignora importes del cliente), asigna folio atómicamente, fija fecha/hora, guarda cabecera + líneas + toppings en una transacción y dispara `SaleCompleted`.
+- **POS-07** Al confirmar la venta, **el servidor**: recalcula todos los importes a partir del catálogo (ignora importes del cliente), asigna folio regular atómicamente, fija fecha/hora, guarda cabecera + líneas + toppings en una transacción y dispara `SaleCompleted`.
 - **POS-08** El folio se asigna al confirmar la venta (no al previsualizar). La venta queda guardada aunque la impresión falle o se cancele; se puede reimprimir.
-- **POS-09** Protección contra doble envío (token de idempotencia por orden en el formulario): un doble clic no crea dos ventas.
+- **POS-09** Protección contra doble envío (token de idempotencia por orden): un doble clic no crea dos ventas.
 - **POS-10** Mostrar el próximo folio es solo informativo; el definitivo es el asignado en POS-07.
+- **POS-11** El admin en modo Venta usa la sesión de caja abierta de la sucursal; si no hay, la abre él.
 
 ### 3.7 Sesiones de caja (CAJ)
-- **CAJ-01** Abrir sesión: usuario que abre, fecha/hora, fondo inicial (monto, P-09), sucursal.
-- **CAJ-02** BD impide dos sesiones abiertas con la misma clave de alcance (hoy: misma sucursal).
-- **CAJ-03** Regla vigente: una sesión por sucursal por día de negocio (turno vespertino). No se puede abrir una segunda sesión el mismo día en la misma sucursal salvo que un admin la reabra/autorice (P-11).
-- **CAJ-04** Ver corte en curso: total bruto, descuentos, total neto, número de ventas (folios), número de helados (líneas), ticket promedio por venta, extras, efectivo, tarjeta, desglose por producto, tamaño, modalidad, topping y descuentos (por tipo y monto), listado de ventas con reimpresión.
-- **CAJ-05** Cerrar sesión: usuario que cierra, fecha/hora, totales congelados y desglose guardado; efectivo esperado = fondo + efectivo vendido; opcionalmente efectivo contado y diferencia (P-09). Imprimir corte.
-- **CAJ-06** Las ventas anuladas aparecen en el corte como anuladas y no suman.
+- **CAJ-01** Abrir sesión: usuario que abre, fecha/hora, sucursal y **fondo inicial obligatorio** (se permite 0).
+- **CAJ-02** La BD impide dos sesiones abiertas con la misma clave de alcance (hoy: misma sucursal).
+- **CAJ-03** Regla vigente: una sesión por sucursal por día de negocio (turno vespertino). No se puede abrir una segunda sesión el mismo día en la misma sucursal; solo un admin puede **reabrir la última sesión del día** si se cerró por error. Al reabrir, los totales del cierre anterior se guardan como registro inmutable del historial de cierres (no solo en la bitácora) y siguen consultables en el corte; el nuevo cierre pasa a ser el corte vigente.
+- **CAJ-04** Ver corte en curso: total bruto, descuentos, total neto, número de ventas (folios), número de helados (líneas), ticket promedio por venta, extras, efectivo, tarjeta, movimientos de efectivo, efectivo esperado, desglose por producto, tamaño, modalidad, topping y descuentos (por tipo, monto y motivo), listado de ventas con reimpresión.
+- **CAJ-05** Cerrar sesión: usuario que cierra, fecha/hora, totales congelados y desglose guardado; efectivo esperado = fondo + efectivo vendido − retiros − gastos; **arqueo opcional** (efectivo contado y diferencia). Imprimir corte.
+- **CAJ-06** Las ventas anuladas aparecen en el corte como anuladas y no suman. Las anuladas después del cierre aparecen marcadas como "Anulada después del cierre".
 - **CAJ-07** La regla de alcance (por sucursal / por cajero) se define en un único lugar de la aplicación; cambiarla no requiere migraciones.
 - **CAJ-08** Consultar cortes cerrados (staff: los de su sucursal activa; admin: todos) y reimprimirlos.
-- **CAJ-09** Una sesión que sigue abierta al día siguiente se marca como pendiente de cierre y bloquea nuevas ventas hasta cerrarla (P-11).
+- **CAJ-09** Una sesión que sigue abierta al día siguiente bloquea nuevas ventas en la sucursal hasta que se cierre manualmente. No hay cierre automático.
+- **CAJ-10** Movimientos de efectivo dentro de una sesión abierta: tipo (retiro | gasto), monto (> 0), motivo obligatorio, usuario y hora. Restan al efectivo esperado y aparecen en el corte. El admin siempre puede registrarlos; el staff solo si tiene el permiso USR-06. Quedan en bitácora.
+- **CAJ-11** Cuando una sesión cerrada cambia (anulación posterior al cierre o captura de venta manual), **el corte original no se sobrescribe**: se guarda un ajuste con los totales recalculados por separado (quién, cuándo, motivo y venta que lo originó). El corte muestra la etiqueta "Ajustado", los totales originales, los ajustados y la diferencia. Cada ajuste queda en bitácora. Puede haber varios ajustes; el vigente es el más reciente posterior al cierre actual.
 
 ### 3.8 Tickets e impresión (TIC)
-- **TIC-01** Ticket cliente con logo, nombre y dirección de sucursal, folio `CEN-000123`, fecha, hora, quién atendió, líneas (producto, tamaño, modalidad, incluidos, toppings, extras con importe, nota, subtotal), subtotal, descuento, total, método de pago (con desglose si es mixto), mensaje de despedida.
-- **TIC-02** Impresión doble: tras el ticket cliente se ofrece la copia de caja (formato condensado como en el legacy).
-- **TIC-03** Reimpresión desde el listado de ventas con leyenda "REIMPRESIÓN"; muestra el mismo contenido que el original (incluido el descuento).
-- **TIC-04** Cada impresión (original, copia de caja, reimpresión) se registra con usuario y fecha.
+- **TIC-01** Ticket cliente con logo, nombre y dirección de sucursal, folio (`PAD-000123`), fecha, hora, quién atendió, líneas (producto, tamaño, modalidad, incluidos, toppings, extras con importe, nota, subtotal), subtotal, descuento, total, método de pago (con desglose si es mixto), mensaje de despedida, datos fiscales opcionales (razón social, RFC) y leyenda legal (default "Este ticket no es un comprobante fiscal"), configurables en datos generales.
+- **TIC-02** Impresión doble: ticket cliente y copia de caja (formato condensado como en el legacy).
+- **TIC-03** Reimpresión desde el listado de ventas con leyenda "REIMPRESIÓN"; mismo contenido que el original (incluido el descuento).
+- **TIC-04** Cada impresión (original, copia de caja, reimpresión, corte) se registra con usuario, fecha y driver usado.
 - **TIC-05** Impresión de corte de caja.
-- **TIC-06** Mecanismo de impresión: P-01. Requisito mínimo: vista de ticket con CSS para papel térmico vía diálogo del navegador.
+- **TIC-06** El servidor genera el ticket, la copia de caja y el corte en dos formatos:
+  - HTML con CSS para el ancho de papel de la sucursal y márgenes 0.
+  - ESC/POS (bytes en base64), con ancho de línea según el papel (58 mm: 384 puntos, 32 caracteres por línea en fuente A; 80 mm: 576 puntos, 48 caracteres).
+- **TIC-07** Drivers de impresión intercambiables:
+  1. **Navegador**: diálogo de impresión con el HTML (PC Windows con impresora USB). La impresión doble se hace con dos diálogos seguidos.
+  2. **RawBT**: Android con impresora Bluetooth; envía los bytes ESC/POS a la app RawBT mediante un intent de Android (`intent:base64,…#Intent;scheme=rawbt;…`) sin diálogo. La impresión doble se envía seguida (cliente, corte de papel, caja).
+  3. **QZ Tray**: PC, mejora futura; misma salida ESC/POS, envío seguido.
+- **TIC-08** Pantalla "Configuración de impresión" por dispositivo: elegir driver, imprimir página de prueba. La elección se guarda en `localStorage` del dispositivo; si no hay elección, se usa el driver Navegador.
+- **TIC-09** Impresora de referencia: Easytime MP210 (58 mm, área imprimible 48 mm, 384 puntos, 203 dpi, ESC/POS, USB + Bluetooth). El ancho es parametrizable por sucursal (58/80).
 
 ### 3.9 Anulaciones (ANU)
 - **ANU-01** Una venta no se borra: se anula con motivo obligatorio, usuario y fecha. El folio no se reutiliza.
-- **ANU-02** Permisos de anulación: P-10 (propuesta: admin siempre; staff solo dentro de la sesión abierta y antes del cierre).
+- **ANU-02** Permisos: el staff solo puede anular ventas de la sesión abierta de su sucursal activa; el admin siempre. Después del cierre solo el admin, y la venta queda marcada en el corte (CAJ-06), que pasa a "Ajustado" (CAJ-11).
 - **ANU-03** La anulación dispara `SaleVoided` (para revertir stock en el futuro).
 
-### 3.10 Reportes (REP) — admin en modo Administración
-- **REP-01** Panel inicial: ingresos por día, filtrable por sucursal o total de todas, en un rango de fechas (default: mes en curso).
-- **REP-02** Métricas del periodo: total, ventas, helados, ticket promedio, extras, descuentos, efectivo/tarjeta.
-- **REP-03** Top toppings, distribución por producto, tamaño y modalidad (equivalente a "Estadísticas" legacy), por sucursal o global.
-- **REP-04** Listado de sesiones de caja con diferencias de efectivo.
-- **REP-05** Exportar a CSV (propuesta; baja prioridad).
+### 3.10 Talonario y ventas manuales (MAN) — plan B sin internet
+- **MAN-01** El admin genera un talonario imprimible en PDF para una sucursal, indicando cuántos folios. Cada nota lleva folio preimpreso de la serie manual de la sucursal (`PAD-M-0001`, consecutivo propio que no reinicia ni se repite), nombre de la sucursal y campos para fecha, hora, vendedor, y por helado: producto, tamaño, modalidad, toppings, extras; además total, descuento y motivo, y método de pago. Formato: hoja carta, 4 notas por hoja, solo original (se queda en la tienda), 100 folios por talonario por defecto (editable al generar).
+- **MAN-02** Generar un talonario reserva el rango de folios impreso (queda registrado quién lo generó y cuándo). Se puede volver a descargar un rango ya emitido.
+- **MAN-03** Pantalla "Captura de ventas manuales" (admin): sucursal, folio del talonario (debe estar dentro de un rango emitido y no haberse capturado), fecha y hora reales de la venta, usuario que vendió, líneas, descuento con motivo y pago. Se aplican las mismas reglas de cálculo que el POS, con los precios vigentes al momento de la captura.
+- **MAN-04** La venta capturada queda con `is_manual = true`, el folio manual, quién la capturó y cuándo, y en bitácora.
+- **MAN-05** Se asigna a la sesión de caja del día de la venta en esa sucursal:
+  - sesión abierta → suma normalmente;
+  - sesión cerrada → se agrega la venta sin reabrir la sesión y se genera un ajuste del corte (CAJ-11), conservando el corte original;
+  - no hubo sesión ese día → la captura crea una sesión ya cerrada para ese día (origen "captura manual"), con fondo capturado por el admin; como no existe un corte original, sus totales se actualizan con cada captura.
+- **MAN-06** El corte y los reportes distinguen las ventas manuales (conteo y monto).
 
-### 3.11 Sitio público (WEB) — gestión solo admin
+### 3.11 Reportes (REP) — admin en modo Administración
+- **REP-01** Panel inicial: ingresos por día, filtrable por sucursal o total de todas, en un rango de fechas (default: mes en curso).
+- **REP-02** Métricas del periodo: total, ventas, helados, ticket promedio, extras, descuentos, efectivo/tarjeta, movimientos de efectivo, ventas manuales.
+- **REP-03** Top toppings, distribución por producto, tamaño y modalidad, por sucursal o global.
+- **REP-04** Listado de sesiones de caja con diferencias de efectivo.
+- **REP-05** Reporte de descuentos por usuario y motivo.
+- **REP-06** Los reportes incluyen las ventas legacy (filtro para incluirlas o excluirlas).
+- **REP-07** Exportar a CSV (baja prioridad).
+
+### 3.12 Sitio público (WEB) — gestión solo admin
 - **WEB-01** Sliders: imagen, orden, activo, título/texto y botón (texto + URL) opcionales.
 - **WEB-02** Galería: imágenes con pie opcional, orden, activa.
 - **WEB-03** Productos visibles en el sitio según su toggle "mostrar en sitio".
-- **WEB-04** Toggle global de mostrar/ocultar precios en el sitio (P-15 sobre qué precio mostrar).
+- **WEB-04** Toggle global de mostrar/ocultar precios. Si se muestran: precio base; si alguna sucursal tiene un override menor, se muestra "desde $X" con el menor precio efectivo.
 - **WEB-05** Sucursales visibles en el sitio con dirección, horario, mapa y teléfono, tomados de la tabla de sucursales.
-- **WEB-06** Datos generales: logo, redes sociales, WhatsApp, texto "Nosotros".
+- **WEB-06** Datos generales: logo, redes sociales, WhatsApp, texto "Nosotros", datos fiscales y leyenda del ticket (TIC-01).
 - **WEB-07** Toda imagen subida se valida (tipo y peso), se redimensiona (ancho máximo por uso) y se convierte a WebP.
 - **WEB-08** El sitio no contiene enlaces ni referencias a la gestión.
 
-### 3.12 Bitácora de actividad (BIT)
-- **BIT-01** Registrar acciones relevantes: logins (AUT-10), cambios de usuarios, sucursales, catálogo, precios, sitio, apertura/cierre de caja, ventas, anulaciones, reimpresiones.
+### 3.13 Bitácora de actividad (BIT)
+- **BIT-01** Registrar acciones relevantes: logins (AUT-10), cambios de usuarios, sucursales, catálogo, precios, sitio, apertura/cierre/reapertura/ajuste de caja, movimientos de efectivo, ventas, descuentos, anulaciones, reimpresiones, talonarios emitidos, ventas manuales capturadas.
 - **BIT-02** Cada registro: usuario, sucursal (si aplica), acción, entidad afectada, detalle (antes/después cuando aplique), IP, fecha.
 - **BIT-03** Consulta con filtros por usuario, sucursal, acción y fechas (admin).
+- **BIT-04** Retención de 12 meses para bitácora de logins y de actividad; purga mensual vía scheduler. La información que debe conservarse sin límite (ajustes de cortes y cierres reemplazados por reaperturas) vive en tablas propias que no se purgan, no en la bitácora.
+
+### 3.14 Migración del legacy (MIG)
+- **MIG-01** Comando de consola que importa `buza.db` a la sucursal Pádel (`PAD`). Idempotente: se puede ejecutar en staging tantas veces como haga falta; en producción una sola vez antes de la puesta en marcha.
+- **MIG-02** Las filas de `ventas` (una por línea) se agrupan en ventas por (fecha, folio, vendor, hora); cada grupo genera una venta con sus líneas y toppings.
+- **MIG-03** Folios válidos y no repetidos conservan su número en la serie regular de `PAD` (`PAD-001234`). Folios inválidos (`undefined`, `NaN`, vacíos, no numéricos) y **todas** las ocurrencias de un folio repetido (ej. 1440) reciben folio legacy `LEG-000001…`. El folio original se conserva en `legacy_folio`.
+- **MIG-04** Todas las ventas migradas quedan con `is_legacy = true`.
+- **MIG-05** Por cada `vendor` legacy se crea (o reutiliza) un usuario **inactivo** con rol staff, asignado a `PAD`. Las ventas con `vendor` vacío se asignan al usuario inactivo genérico `legacy-desconocido`.
+- **MIG-06** Se crea una sesión de caja cerrada (legacy) por cada día con ventas, con totales calculados.
+- **MIG-07** El consecutivo regular de `PAD` arranca después del máximo folio válido migrado.
+- **MIG-08** Toppings, tamaños y modalidades legacy se mapean al catálogo nuevo; los nombres se conservan como snapshot. Los descuentos prorrateados se toman tal cual; el pago se suma por venta.
+- **MIG-09** El comando produce un reporte: ventas migradas, folios reasignados a `LEG`, filas no mapeables, totales por día comparados con la suma de la fuente.
+- **MIG-10** Limitación documentada: las líneas que el legacy descartó por `INSERT OR IGNORE` (folio repetido el mismo día) **no existen en `buza.db` y no son recuperables**.
 
 ## 4. Requerimientos no funcionales
 
 ### 4.1 Plataforma
-- **RNF-01** Laravel 12, PHP 8.3, MariaDB (versión de Hostinger, P-04), Blade + Vite.
+- **RNF-01** Laravel 12, PHP 8.3, MariaDB. Desarrollo local con MariaDB LTS estable; el código se limita a funciones de MariaDB ≥ 10.6. La versión exacta de Hostinger se verifica antes del primer deploy a staging.
 - **RNF-02** Compatible con hosting compartido: sin root, sin procesos permanentes, sin websockets, sin colas persistentes. Tareas programadas vía un único cron de `schedule:run`. Eventos/listeners síncronos.
-- **RNF-03** Entornos: local (WSL), staging (`dev.buza.click` + gestión de staging, P-03), producción (`buza.click`, `gestion.buza.click`). Nunca se publica de local a producción sin pasar por staging.
+- **RNF-03** Entornos: local (WSL), staging (`dev.buza.click` y `gestion-dev.buza.click`), producción (`buza.click` y `gestion.buza.click`). Nunca se publica de local a producción sin pasar por staging.
 - **RNF-04** Un solo proyecto Laravel; rutas separadas por dominio.
+- **RNF-05** Frontend: Blade + Vite + Tailwind CSS + Alpine.js (build `@alpinejs/csp`).
+- **RNF-06** Dispositivos soportados para la gestión: PC con Windows (Chrome/Edge) y tablet Android (Chrome). iPad/iOS fuera de alcance para impresión.
 
 ### 4.2 Seguridad
-- **RNF-05** HTTPS forzado (redirección + HSTS en producción).
-- **RNF-06** Cookies `Secure`, `HttpOnly`, `SameSite=Lax`; cookie de sesión limitada al dominio de gestión.
-- **RNF-07** Contraseñas con el hasher por defecto de Laravel (bcrypt).
-- **RNF-08** CSRF en todos los formularios; escape de salida por defecto en Blade.
-- **RNF-09** Autorización en servidor con Policies/Gates; nada se protege solo ocultando botones.
-- **RNF-10** Aislamiento por sucursal mediante global scope que **falla cerrado**: sin sucursal activa no se devuelven registros de modelos con sucursal, salvo consultas explícitas de administración.
-- **RNF-11** `gestion.buza.click` con `X-Robots-Tag: noindex, nofollow`, meta `noindex` y `robots.txt` con `Disallow: /`.
-- **RNF-12** Cabeceras de seguridad: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, CSP básica.
-- **RNF-13** Secretos solo en `.env` del servidor, nunca en el repositorio. `APP_DEBUG=false` fuera de local.
-- **RNF-14** Subida de archivos: validación de MIME real, tamaño máximo, nombres generados, sin ejecutar nada desde `storage`.
+- **RNF-07** HTTPS forzado (redirección + HSTS en producción).
+- **RNF-08** Cookies `Secure`, `HttpOnly`, `SameSite=Lax`; cookie de sesión limitada al dominio de gestión.
+- **RNF-09** Contraseñas con el hasher por defecto de Laravel (bcrypt).
+- **RNF-10** CSRF en todos los formularios; escape de salida por defecto en Blade.
+- **RNF-11** Autorización en servidor con Policies/Gates; nada se protege solo ocultando botones.
+- **RNF-12** Cabeceras de seguridad: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` y CSP **sin `unsafe-eval` ni `unsafe-inline` para scripts** (posible gracias al build CSP de Alpine).
+- **RNF-13** Aislamiento por sucursal mediante global scope que **falla cerrado**: sin sucursal activa no se devuelven registros de modelos con sucursal, salvo consultas explícitas de administración.
+- **RNF-14** `gestion.buza.click` con `X-Robots-Tag: noindex, nofollow`, meta `noindex` y `robots.txt` con `Disallow: /`.
+- **RNF-15** Secretos solo en `.env` del servidor, nunca en el repositorio. `APP_DEBUG=false` fuera de local.
+- **RNF-16** Subida de archivos: validación de MIME real, tamaño máximo, nombres generados, sin ejecutar nada desde `storage`.
+- **RNF-17** Sesiones en base de datos (`SESSION_DRIVER=database`) para poder invalidar las de un usuario.
 
 ### 4.3 Integridad de datos
-- **RNF-15** Dinero en `DECIMAL(10,2)`; nunca `float`. Reglas de redondeo centralizadas en un servicio.
-- **RNF-16** Folio único por sucursal garantizado por constraint `UNIQUE(branch_id, folio_number)` y asignación bajo bloqueo de fila.
-- **RNF-17** Ventas y su detalle se guardan en una sola transacción.
-- **RNF-18** Las líneas de venta guardan copia de nombres y precios vigentes (snapshot).
-- **RNF-19** Fecha/hora siempre del servidor, zona `America/Mexico_City`.
-- **RNF-20** Respaldos automáticos de la BD (los de Hostinger + un dump programado propio, P-04).
+- **RNF-18** Dinero en `DECIMAL(10,2)`; nunca `float`. Reglas de redondeo centralizadas en un servicio.
+- **RNF-19** Folio único por sucursal y serie garantizado por constraint y asignación bajo bloqueo de fila.
+- **RNF-20** Ventas y su detalle se guardan en una sola transacción.
+- **RNF-21** Las líneas de venta guardan copia de nombres y precios vigentes (snapshot).
+- **RNF-22** Fecha/hora siempre del servidor, zona `America/Mexico_City` (excepto ventas manuales, cuya fecha/hora real la captura el admin y se guarda además la hora de captura).
+- **RNF-23** Respaldos automáticos de la BD (los de Hostinger + un dump programado propio).
 
 ### 4.4 Usabilidad
-- **RNF-21** Interfaz en español, sin emojis.
-- **RNF-22** POS usable en pantalla táctil y en resolución de laptop (≥ 1280×720); objetivos táctiles ≥ 44 px.
-- **RNF-23** Registrar una venta típica (1–2 helados) en menos de 30 segundos.
-- **RNF-24** Sitio público responsivo, imágenes WebP con `loading="lazy"`.
+- **RNF-24** Interfaz en español, sin emojis.
+- **RNF-25** POS usable en pantalla táctil (tablet Android) y en laptop/PC (≥ 1280×720); objetivos táctiles ≥ 44 px.
+- **RNF-26** Registrar una venta típica (1–2 helados) en menos de 30 segundos.
+- **RNF-27** Sitio público responsivo, imágenes WebP con `loading="lazy"`.
 
 ### 4.5 Rendimiento y operación
-- **RNF-25** Confirmación de venta < 1 s en condiciones normales.
-- **RNF-26** Sitio público con caché de consultas de contenido (invalidada al editar).
-- **RNF-27** Logs de aplicación con rotación diaria.
+- **RNF-28** Confirmación de venta < 1 s en condiciones normales.
+- **RNF-29** Sitio público con caché de consultas de contenido (invalidada al editar).
+- **RNF-30** Logs de aplicación con rotación diaria.
 
 ### 4.6 Calidad
-- **RNF-28** Pruebas con Pest; cada caso de uso con al menos una prueba; reglas de dinero (precio, descuento, prorrateo, pago mixto) y folios con pruebas unitarias exhaustivas.
-- **RNF-29** Código en inglés; interfaz y documentación en español.
+- **RNF-31** Pruebas con Pest; cada caso de uso con al menos una prueba; reglas de dinero (precio, descuento, tope, prorrateo, pago mixto, movimientos de efectivo), folios (regular, manual, legacy) y generación ESC/POS con pruebas unitarias.
+- **RNF-32** Código en inglés; interfaz y documentación en español.
 
 ## 5. Historias de usuario
 
@@ -192,96 +251,154 @@ Formato: **HU-xx** Como *rol*, quiero *acción*, para *beneficio*. Criterios de 
 
 **HU-03** Como admin, quiero cambiar entre modo Administración y modo Venta, para operar una caja cuando falte personal.
 - CA1: al cambiar a Venta elijo sucursal y veo el POS de esa sucursal.
-- CA2: las ventas quedan con mi usuario y esa sucursal.
-- CA3: al volver a Administración veo los reportes globales.
+- CA2: si no hay caja abierta en esa sucursal, la abro yo.
+- CA3: las ventas quedan con mi usuario y esa sucursal.
+
+**HU-04** Como admin, quiero recuperar mi contraseña por correo, para no quedar fuera del sistema.
+- CA1: recibo un enlace de un solo uso con expiración.
+- CA2: un staff no puede usar esta recuperación.
 
 ### POS
-**HU-04** Como staff, quiero armar una orden con varios helados y ver el total en vivo, para cobrar correctamente.
+**HU-05** Como staff, quiero armar una orden con varios helados y ver el total en vivo, para cobrar correctamente.
 - CA1: el precio corresponde al tamaño, la modalidad y los extras con los precios de mi sucursal.
 - CA2: no puedo elegir más toppings incluidos de los permitidos.
 - CA3: en modalidad Mixto los toppings que pertenecen a ambas categorías aparecen una sola vez.
+- CA4: no puedo agregar la línea si cobré extras sin elegir un topping por cada uno.
 
-**HU-05** Como staff, quiero aplicar un descuento a la orden, para atender promociones.
+**HU-06** Como staff, quiero aplicar un descuento a la orden indicando el motivo, para atender promociones.
 - CA1: con 10 % sobre $185 el descuento es $19 (redondeado a pesos).
 - CA2: el descuento se reparte entre las líneas y la suma de las partes es exactamente el descuento total.
-- CA3: un monto mayor al subtotal no se acepta.
+- CA3: sin motivo no se acepta; un monto mayor al subtotal no se acepta.
+- CA4: si el admin configuró un tope, un descuento mayor se rechaza con mensaje.
+- CA5: el descuento aparece en el corte con su motivo.
 
-**HU-06** Como staff, quiero cobrar en efectivo, tarjeta o mixto, para registrar cómo pagó el cliente.
+**HU-07** Como staff, quiero cobrar en efectivo, tarjeta o mixto, para registrar cómo pagó el cliente.
 - CA1: en mixto el sistema rechaza la venta si efectivo + tarjeta ≠ total.
 - CA2: el corte refleja exactamente lo capturado por método.
 
-**HU-07** Como staff, quiero que al confirmar se imprima el ticket del cliente y luego se me ofrezca la copia de caja, para entregar comprobante y llevar control.
-- CA1: el folio tiene el formato `CEN-000123` y es consecutivo en mi sucursal.
-- CA2: si cancelo la impresión la venta queda registrada y puedo reimprimirla.
-- CA3: dos cajeros vendiendo a la vez en la misma sucursal nunca obtienen el mismo folio.
+**HU-08** Como staff en la PC, quiero que al confirmar se imprima el ticket del cliente y después la copia de caja, para entregar comprobante y llevar control.
+- CA1: el folio tiene el formato `PAD-000123` y es consecutivo en mi sucursal.
+- CA2: se abren dos diálogos de impresión seguidos (cliente y caja) con formato de 58 mm.
+- CA3: si cancelo la impresión la venta queda registrada y puedo reimprimirla.
+- CA4: dos cajeros vendiendo a la vez en la misma sucursal nunca obtienen el mismo folio.
 
-**HU-08** Como staff, quiero reimprimir un ticket, para cuando el cliente lo pierda o falle la impresora.
+**HU-09** Como staff en la tablet Android, quiero imprimir por Bluetooth sin diálogos, para cobrar más rápido.
+- CA1: con el driver RawBT, ticket cliente y copia de caja salen seguidos sin diálogo.
+- CA2: el driver elegido se recuerda en la tablet.
+- CA3: desde la configuración puedo imprimir una página de prueba.
+
+**HU-10** Como staff, quiero reimprimir un ticket, para cuando el cliente lo pierda o falle la impresora.
 - CA1: el ticket dice "REIMPRESIÓN" y es idéntico en contenido al original.
 - CA2: la reimpresión queda registrada con mi usuario.
 
 ### Caja
-**HU-09** Como staff, quiero abrir la caja con el fondo inicial, para empezar el turno.
-- CA1: si ya hay una sesión abierta en la sucursal no puedo abrir otra.
-- CA2: queda registrado quién abrió, cuándo y con cuánto.
+**HU-11** Como staff, quiero abrir la caja con el fondo inicial, para empezar el turno.
+- CA1: el fondo es obligatorio (puede ser 0).
+- CA2: si ya hay una sesión abierta o cerrada hoy en la sucursal no puedo abrir otra.
+- CA3: queda registrado quién abrió, cuándo y con cuánto.
 
-**HU-10** Como staff, quiero cerrar la caja y obtener el corte, para entregar cuentas al final del turno.
-- CA1: el corte muestra totales, desglose por método de pago, producto, tamaño, modalidad y descuentos.
-- CA2: tras cerrar no se pueden registrar ventas en esa sesión.
-- CA3: puedo imprimir el corte.
+**HU-12** Como staff con permiso, quiero registrar un retiro o gasto de caja con su motivo, para que el corte cuadre.
+- CA1: sin permiso no veo la opción y el servidor rechaza la petición.
+- CA2: el movimiento resta al efectivo esperado y aparece en el corte.
 
-**HU-11** Como admin, quiero anular una venta con motivo, para corregir errores sin perder el rastro.
+**HU-13** Como staff, quiero cerrar la caja y obtener el corte, para entregar cuentas al final del turno.
+- CA1: el corte muestra totales, método de pago, movimientos, efectivo esperado, desglose y descuentos con motivo.
+- CA2: puedo capturar el efectivo contado y ver la diferencia (opcional).
+- CA3: tras cerrar no se pueden registrar ventas ni movimientos en esa sesión.
+- CA4: puedo imprimir el corte con el driver de mi dispositivo.
+
+**HU-14** Como admin, quiero reabrir la caja del día si se cerró por error, para seguir vendiendo.
+- CA1: solo se puede reabrir la última sesión del día de esa sucursal.
+- CA2: la reapertura queda en bitácora.
+- CA3: los totales del cierre anterior se conservan en el historial de cierres de la sesión y siguen visibles después de la purga de la bitácora.
+
+**HU-15** Como staff, quiero anular una venta de mi caja abierta con motivo, para corregir errores.
 - CA1: la venta anulada no suma en corte ni reportes, pero sigue visible como anulada.
-- CA2: el folio no se reutiliza.
+- CA2: no puedo anular ventas de sesiones cerradas; el admin sí, y quedan marcadas en el corte.
+
+### Plan B sin internet
+**HU-16** Como admin, quiero generar un talonario en PDF con folios preimpresos por sucursal, para que la tienda pueda vender si se cae internet.
+- CA1: los folios siguen la serie manual de la sucursal (`PAD-M-0001`) sin repetirse entre talonarios.
+- CA2: el PDF trae campos para producto, tamaño, modalidad, toppings, extras, total y pago.
+
+**HU-17** Como admin, quiero capturar las ventas del talonario con su fecha y hora reales, para que el corte y los reportes estén completos.
+- CA1: el folio debe pertenecer a un talonario emitido de esa sucursal y no estar capturado.
+- CA2: la venta queda marcada como manual y suma a la sesión de caja de ese día.
+- CA3: queda en bitácora quién la capturó.
+- CA4: si la caja de ese día ya estaba cerrada, el corte original se conserva y el corte muestra "Ajustado" con la diferencia.
 
 ### Administración
-**HU-12** Como admin, quiero ver los ingresos por día de cada sucursal o del total, para seguir el negocio.
+**HU-18** Como admin, quiero ver los ingresos por día de cada sucursal o del total, para seguir el negocio.
 - CA1: puedo filtrar por sucursal y por rango de fechas.
 - CA2: los totales coinciden con la suma de los cortes cerrados del periodo.
 
-**HU-13** Como admin, quiero fijar precios distintos en una sucursal y luego regresarlos al precio base, para manejar diferencias por plaza.
+**HU-19** Como admin, quiero fijar precios distintos en una sucursal y luego regresarlos al precio base, para manejar diferencias por plaza.
 - CA1: el POS de esa sucursal usa el override; las demás, el base.
 - CA2: "Aplicar precio base a todas" elimina los overrides tras confirmar.
 - CA3: ventas anteriores conservan su precio.
 
-**HU-14** Como admin, quiero dar de alta usuarios y asignarles sucursales, para controlar quién opera dónde.
+**HU-20** Como admin, quiero dar de alta usuarios, asignarles sucursales y permisos, para controlar quién opera dónde.
 - CA1: el usuario nuevo recibe contraseña temporal y debe cambiarla al entrar.
 - CA2: un staff no puede operar en una sucursal no asignada aunque manipule la URL o el formulario.
+- CA3: puedo habilitar o quitar el permiso de movimientos de efectivo.
 
-**HU-15** Como admin, quiero gestionar toppings, tamaños y productos, para mantener el catálogo al día.
+**HU-21** Como admin, quiero gestionar toppings, tamaños y productos, para mantener el catálogo al día.
 - CA1: desactivar un elemento lo oculta del POS sin afectar el historial.
 - CA2: un topping puede marcarse en ambas categorías.
 
-**HU-16** Como admin, quiero consultar la bitácora de accesos y acciones, para auditar.
+**HU-22** Como admin, quiero configurar el tope de descuento del staff, para controlar promociones.
+- CA1: sin valor no hay tope; con valor, aplica a todos los staff.
+
+**HU-23** Como admin, quiero consultar la bitácora de accesos y acciones, para auditar.
 - CA1: veo usuario, IP, sucursal, acción y fecha, con filtros.
 
-### Sitio público
-**HU-17** Como admin, quiero administrar sliders, galería, productos visibles, sucursales y datos generales del sitio, para mantenerlo actualizado sin programador.
-- CA1: las imágenes subidas se convierten a WebP y se redimensionan.
-- CA2: el toggle de precios oculta o muestra precios en todo el sitio.
+**HU-24** Como admin, quiero ver el historial de `buza.db` en los reportes de Pádel, para comparar con el desempeño actual.
+- CA1: las ventas migradas aparecen marcadas como legacy y puedo excluirlas.
+- CA2: las ventas con folio inválido o duplicado aparecen con folio `LEG-…` y su folio original.
 
-**HU-18** Como visitante, quiero ver productos, fotos y sucursales con horario y mapa, para decidir visitar la tienda.
+### Sitio público
+**HU-25** Como admin, quiero administrar sliders, galería, productos visibles, sucursales y datos generales del sitio, para mantenerlo actualizado sin programador.
+- CA1: las imágenes subidas se convierten a WebP y se redimensionan.
+- CA2: el toggle de precios oculta o muestra precios en todo el sitio; con overrides menores se muestra "desde $X".
+
+**HU-26** Como visitante, quiero ver productos, fotos y sucursales con horario y mapa, para decidir visitar la tienda.
 - CA1: no hay enlaces a la gestión.
 - CA2: el sitio se ve bien en celular.
 
-## 6. Preguntas abiertas
+## 6. Decisiones
 
-| ID | Tema | Pregunta | Propuesta inicial |
-|---|---|---|---|
-| P-01 | Impresión | ¿Diálogo del navegador (CSS 80 mm) o impresión directa con QZ Tray? Además: el legacy imprime a 46 mm de ancho útil, lo que corresponde a papel de **58 mm**, no de 80 mm. ¿Qué impresora y qué papel hay en cada sucursal? | Fase 1 con diálogo del navegador y plantilla parametrizable de ancho (58/80). Evaluar QZ Tray después (requiere instalar app y certificado en cada PC; permite imprimir sin diálogo y las dos copias seguidas). |
-| P-02 | Migración | ¿Se migra el historial de `buza.db` o se arranca de cero? Si se migra: ¿a qué sucursal se asigna?, ¿cómo se tratan folios `undefined`/`NaN` y el folio 1440 duplicado?, ¿cómo se mapean los `vendor` (texto) a usuarios?, ¿se agrupan líneas en ventas por (fecha, folio)? | Migrar como "ventas históricas" a la sucursal original, agrupando por (fecha, folio, vendor, hora); folios inválidos o duplicados reciben folio legacy marcado (`LEG-…`) y se conserva el original en una columna. Los nuevos consecutivos arrancan después del máximo válido. Decidir antes de la puesta en producción. |
-| P-03 | Staging | ¿Qué dominio usa la gestión en staging? (`gestion.dev.buza.click`, `gestion-dev.buza.click`, …). Hostinger emite SSL por subdominio; un subdominio de segundo nivel puede complicarse. | `gestion-dev.buza.click` (sitio staging en `dev.buza.click`). |
-| P-04 | Hosting | Versión exacta de MariaDB en Hostinger; disponibilidad de SSH, Composer y Git en el plan Unlimited; si permite cambiar el document root del dominio principal; política de respaldos. | Verificar en hPanel antes de crear el proyecto; el diseño se limita a funciones de MariaDB ≥ 10.6. |
-| P-05 | Descuentos | ¿Staff puede aplicar descuentos? ¿Con tope? ¿Motivo obligatorio? ¿Descuentos predefinidos (empleado, promoción)? | Staff puede, con motivo obligatorio; tope configurable; admin sin tope. |
-| P-06 | Precios | El override por sucursal, ¿solo cambia el precio o también los toppings incluidos? ¿Los extras también se sobrescriben por sucursal? | Override de precio de combinación y de extras; los incluidos son globales. |
-| P-07 | Offline | El legacy guardaba en `localStorage` sin servidor. La web requiere internet. ¿Es aceptable? ¿Plan B ante caída (ticket manual de talonario y captura posterior)? | Aceptar dependencia de internet; plan B manual con captura posterior por admin indicando fecha/hora real. |
-| P-08 | Folios | Código de cada sucursal (¿`CEN`?). ¿El consecutivo reinicia cada año? | Código de 3 letras por sucursal; no reinicia. |
-| P-09 | Caja | ¿El fondo inicial es obligatorio? ¿Se hace arqueo (efectivo contado) al cierre? ¿Se registran retiros/gastos de caja durante el turno? | Fondo obligatorio (puede ser 0); arqueo opcional al cierre con diferencia; retiros fuera de esta versión. |
-| P-10 | Anulaciones | ¿Quién puede anular? ¿Se permite anular después del cierre de caja? | Staff solo con sesión abierta; admin siempre; después del cierre solo admin y queda marcado en el corte. |
-| P-11 | Caja | Si la sesión no se cierra, ¿se cierra automáticamente por cron o se bloquea la venta hasta cerrarla? ¿Se puede abrir una segunda sesión en el mismo día (p. ej. cierre por error)? | Bloquear y exigir cierre manual; solo admin puede reabrir la última sesión del día. |
-| P-12 | Extras | Legacy permite cobrar extras sin elegir cuál topping. Para inventario futuro conviene exigirlo. ¿Se obliga? | Obligar a elegir un topping por cada extra cobrado. |
-| P-13 | Productos | ¿"Sabor" requiere elegir un sabor concreto? ¿Habrá productos con precio propio (bebidas, para llevar)? | Mantener 3 productos sin efecto en precio; si aparecen productos con precio propio se agrega `product_id` a la matriz de precios. |
-| P-14 | Usuarios | ¿Login por username o email? ¿Recuperación de contraseña por correo (SMTP de Hostinger)? ¿2FA opcional para staff? | Username; sin recuperación por correo para staff (la resetea el admin); recuperación por correo para admin. 2FA opcional para staff. |
-| P-15 | Sitio | Con overrides por sucursal, ¿qué precio muestra el sitio? | Precio base, o "desde $X" si hay overrides menores. |
-| P-16 | Bitácora | ¿Cuánto tiempo se conservan bitácoras de login y actividad? | 12 meses, purga mensual vía scheduler. |
-| P-17 | Modo venta admin | Con la regla por sucursal, el admin en modo Venta usa la sesión de caja abierta de la sucursal. ¿Correcto? | Sí; si no hay sesión abierta, la abre él. |
-| P-18 | Ticket | ¿Debe incluir datos fiscales (razón social, RFC) o leyenda "no es comprobante fiscal"? | Configurable desde datos generales. |
+| ID | Decisión | Fecha |
+|---|---|---|
+| P-01 | Impresora actual Easytime MP210 (58 mm, área imprimible 48 mm, 384 puntos, 203 dpi, ESC/POS, USB + Bluetooth); dispositivos PC Windows y tablet Android. El servidor genera ticket y corte en HTML (CSS 58 mm, márgenes 0) y ESC/POS (base64). Drivers intercambiables: navegador (PC por USB), RawBT (Android por Bluetooth, esquema `rawbt:`, sin diálogo) y QZ Tray (PC, mejora futura). El driver se elige por dispositivo en una pantalla de configuración y se guarda en `localStorage`. Ancho parametrizable por sucursal (58/80), default 58. La impresión doble se envía seguida en RawBT y QZ Tray, y con dos diálogos en el navegador. iPad/iOS fuera de alcance (sin AirPrint). | 2026-11-29 |
+| P-02 | Se migra el historial de `buza.db` a la sucursal Pádel (`PAD`): agrupar por (fecha, folio, vendor, hora); folios inválidos/duplicados con folio `LEG-…` conservando el original; todas las ventas migradas con `is_legacy = true`; usuarios inactivos para los vendor legacy; el consecutivo de `PAD` arranca después del máximo válido. Las líneas descartadas por `INSERT OR IGNORE` en el legacy no son recuperables. | 2026-11-29 |
+| P-03 | Staging: `dev.buza.click` (sitio) y `gestion-dev.buza.click` (gestión). | 2026-11-29 |
+| P-04 | Desarrollo local con MariaDB LTS estable; el código se limita a funciones de MariaDB ≥ 10.6; la versión exacta de Hostinger se verifica antes del primer deploy a staging. SSH, Composer y Git disponibles en el plan Unlimited. `public_html` apunta a `public/` de Laravel. | 2026-11-29 |
+| P-05 | Staff puede aplicar descuentos con motivo obligatorio. Sin tope por defecto; tope configurable por el admin. Todo descuento queda en bitácora y en el corte. | 2026-11-29 |
+| P-06 | Override por sucursal del precio de combinación y de extras; toppings incluidos globales. | 2026-11-29 |
+| P-07 | Se acepta dependencia de internet. Plan B: talonario físico. En esta versión: PDF del talonario con folio preimpreso por sucursal en serie separada (`PAD-M-0001`) y pantalla de captura de ventas manuales (admin) con fecha/hora real, sucursal, folio del talonario y usuario que vendió; `is_manual = true`; suma a la sesión de caja de ese día (o la reabre según P-11); queda en bitácora. | 2026-11-29 |
+| P-08 | Sucursales iniciales Pádel (`PAD`) y Reforma (`REF`). El consecutivo no reinicia. | 2026-11-29 |
+| P-09 | Fondo inicial obligatorio (puede ser 0); arqueo opcional al cierre con diferencia. Retiros/gastos de caja entran en esta versión: movimientos de efectivo dentro de la sesión (tipo, monto, motivo obligatorio, usuario, hora) que restan al efectivo esperado y aparecen en el corte. Admin siempre puede registrarlos; staff solo con permiso habilitado por el admin (toggle por usuario). Quedan en bitácora. | 2026-11-29 |
+| P-10 | Anulaciones: staff solo con sesión abierta; admin siempre; después del cierre solo admin y queda marcado en el corte. | 2026-11-29 |
+| P-11 | Bloquear ventas y exigir cierre manual de sesiones de días anteriores; solo el admin puede reabrir la última sesión del día. | 2026-11-29 |
+| P-12 | Obligatorio elegir un topping por cada extra cobrado. | 2026-11-29 |
+| P-13 | Se mantienen los 3 productos sin efecto en precio (precio por tamaño × modalidad, base + override por sucursal). Si aparecen productos con precio propio se agrega `product_id` a la matriz sin rediseñar. | 2026-11-29 |
+| P-14 | Login por username. Staff sin recuperación por correo (la resetea el admin); admin con recuperación por correo (SMTP de Hostinger). 2FA obligatorio para admin, opcional para staff. | 2026-11-29 |
+| P-15 | El sitio muestra el precio base, o "desde $X" si hay overrides menores. | 2026-11-29 |
+| P-16 | Bitácoras con retención de 12 meses, purga mensual vía scheduler. | 2026-11-29 |
+| P-17 | El admin en modo Venta usa la sesión abierta de la sucursal; si no hay, la abre él. | 2026-11-29 |
+| P-18 | Ticket configurable desde datos generales; leyenda por defecto "Este ticket no es un comprobante fiscal"; campos opcionales de razón social y RFC. | 2026-11-29 |
+| P-19 | Ventas manuales: sesión del día abierta → suma normal; sesión cerrada → se agrega la venta sin reabrir y se genera un ajuste; sin sesión ese día → la captura crea una sesión cerrada (`origin = manual_capture`) con fondo capturado por el admin. El corte original no se sobrescribe: los totales originales y los recalculados se guardan por separado, y el corte muestra "Ajustado" con la diferencia y bitácora. Aplica también a anulaciones posteriores al cierre. | 2026-11-29 |
+| P-20 | Talonario: hoja carta, 4 notas por hoja, solo original (para la tienda), 100 folios por defecto. | 2026-11-29 |
+| P-21 | Ventas legacy con `vendor` vacío se asignan al usuario inactivo genérico `legacy-desconocido`. | 2026-11-29 |
+
+Decisiones técnicas complementarias (2026-11-29):
+- Alpine.js con build `@alpinejs/csp` para que la CSP no requiera `unsafe-eval`.
+- `SESSION_DRIVER=database`.
+- Tailwind CSS + Vite confirmado.
+- Aprobados: serie separada para folios manuales (`PAD-M-0001`) referenciando el talonario; tope de descuento solo para staff; todas las ocurrencias de un folio legacy repetido pasan a `LEG-…`.
+- `mike42/escpos-php` se valida contra PHP 8.3 al instalarlo; si no es compatible, se reemplaza por un generador ESC/POS propio en `app/Services/Printing`.
+- Reapertura (complemento de P-11 y P-16): los totales del cierre anterior se guardan como fila inmutable en `cash_session_adjustments` con `reason = 'reopened'`, tabla que no se purga; la bitácora solo registra el evento.
+
+## 7. Preguntas abiertas
+
+No hay preguntas abiertas a la fecha (2026-11-29).

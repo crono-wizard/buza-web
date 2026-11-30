@@ -11,7 +11,7 @@
 
 ## 1. Resumen
 
-Sistema de punto de venta de una sola sucursal que corre en la PC de la tienda:
+Sistema de punto de venta de una sola sucursal (la que en la versión web será Pádel, `PAD`, destino de la migración del historial) que corre en la PC de la tienda:
 
 - Backend Flask en `127.0.0.1:5000` con blueprints `auth`, `usuarios`, `toppings`, `ventas`, `tamanos`; `sync` empuja ventas a Supabase.
 - Base de datos SQLite (`buza.db`), creada y migrada al arrancar (`db.init_db()`).
@@ -33,7 +33,7 @@ Sistema de punto de venta de una sola sucursal que corre en la PC de la tienda:
 | `BUZA.bat` | Arranca `python server.py` minimizado y abre `http://localhost:5000`. | [DESAPARECE] |
 | `instalar.bat` | `pip install flask flask-cors requests tzdata`. | [DESAPARECE] |
 | `.env` | `SUPABASE_URL`, `SUPABASE_KEY`, `BUZA_DB`, `BUZA_SYNC`, `SECRET_KEY`. | [CAMBIA] `.env` de Laravel (sin Supabase). |
-| `localStorage` offline | Guarda cada venta en `buza_ventas_<fecha>` y el folio en `buza_folio`; botón "Sync (n pendientes)". | [DESAPARECE] La web requiere conexión. Ver pregunta abierta P-07. |
+| `localStorage` offline | Guarda cada venta en `buza_ventas_<fecha>` y el folio en `buza_folio`; botón "Sync (n pendientes)". | [DESAPARECE] La web requiere conexión. Plan B: talonario físico y captura posterior de ventas manuales (decisión P-07, requisitos MAN-01 a MAN-06). |
 | Indicador de servidor | Punto verde/rojo en el header, `ping` cada 10 s. | [DESAPARECE] (o se reduce a aviso de "sin conexión"). |
 | Reloj de servidor | `/tiempo` devuelve hora CDMX; el cliente calcula un offset y lo usa para fecha/hora de ventas. | [CAMBIA] La fecha/hora la pone siempre el servidor. |
 
@@ -153,7 +153,7 @@ El legacy usa la misma palabra para tres cosas. La versión web debe distinguirl
 - El descuento total siempre queda en **pesos enteros**.
 - Prorrateo (`prorratearDescuento`): cada línea recibe `round(subtotal_línea / subtotal_orden × descuento_total)`; el residuo de redondeo se suma a la **última línea** para que la suma cuadre exacta.
 - Cada línea guarda `descuento_tipo`, `descuento_valor` (el capturado, repetido en todas las líneas) y `descuento_monto` (su parte prorrateada). `total_línea = subtotal_línea − descuento_monto`.
-- No hay restricción de quién puede aplicar descuentos ni motivo. Ver pregunta abierta P-05.
+- No hay restricción de quién puede aplicar descuentos ni motivo. **[CAMBIA]** Motivo obligatorio y tope configurable para staff (decisión P-05, requisito POS-05).
 
 ### 4.5 Pago
 - `pago` se guarda en cada línea.
@@ -169,15 +169,16 @@ El legacy usa la misma palabra para tres cosas. La versión web debe distinguirl
 - **[BUG] Folios duplicados**: el folio se lee antes y se confirma después, sin reserva atómica. Dos navegadores (o un navegador con folio viejo) usan el mismo número. Explica el folio 1440 duplicado.
 - **[BUG] Folios `undefined`/`NaN`**: si `obtenerProximoFolio` falla o la sesión expira, `folioActual` queda `null/undefined`; también el fallback offline (`parseInt(localStorage.buza_folio)`) puede producir `NaN`. El valor se guarda tal cual porque el servidor no valida.
 - **[BUG] Folios divergentes offline**: el contador offline en `localStorage` no se sincroniza con el del servidor.
+- Tratamiento en la migración (decisión P-02): los folios inválidos y todas las ocurrencias de folios repetidos reciben folio `LEG-…`, conservando el original en `legacy_folio`.
 
 ### 4.7 Identificador externo y deduplicación
 - `id_ext = fecha_folio_línea` (ej. `2025-06-01_123_0`). `ventas.id_ext` es `UNIQUE` y se inserta con `INSERT OR IGNORE`.
-- **[BUG] Pérdida silenciosa de ventas**: si un folio se repite el mismo día, las líneas de la segunda venta se descartan sin error.
+- **[BUG] Pérdida silenciosa de ventas**: si un folio se repite el mismo día, las líneas de la segunda venta se descartan sin error. Esas líneas nunca llegaron a `buza.db` y **no son recuperables** en la migración (requisito MIG-10).
 - Existía para que el upsert a Supabase fuera idempotente. [DESAPARECE]
 
 ### 4.8 Impresión
 - **Ticket cliente**: logo circular (60 px), folio, fecha, hora, "Atendió", por línea: tamaño + tipo, modalidad y "(N inc.)", toppings, extras con importe, nota, subtotal; al final subtotal/descuento/total, método de pago (con desglose si es combinado), "¡Gracias por tu preferencia! / ¡Vuelve pronto!".
-- Ancho del texto: `46mm` en `Courier New 9pt`. Ver pregunta abierta P-01 (ancho de papel).
+- Ancho del texto: `46mm` en `Courier New 9pt`, consistente con la impresora actual (Easytime MP210, papel de 58 mm, 48 mm imprimibles). **[CAMBIA]** Ticket en HTML y ESC/POS con drivers navegador / RawBT / QZ Tray futuro (decisión P-01, requisitos TIC-06 a TIC-09).
 - **Copia de caja** (impresión doble): tras imprimir el cliente, a los 400 ms se pregunta "¿Imprimir copia para caja?". Formato condensado: `CAJA #folio hora`, conteo `Nx Tamaño Tipo`, total de toppings y extras, notas, pago, subtotal/descuento/total. Sin logo.
 - **Reimpresión**: desde Corte de Caja, reconstruye el ticket a partir de las líneas guardadas con la leyenda `** REIMPRESION **`. Limitaciones: muestra como subtotal de cada línea el total ya descontado y no muestra la línea de descuento; no registra quién reimprimió. **[CAMBIA]**
 - Las fechas y horas del ticket provienen del reloj del navegador corregido con el offset del servidor.
