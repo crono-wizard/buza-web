@@ -513,7 +513,7 @@ Plan Unlimited con SSH, Composer y Git disponibles. Sin root ni procesos permane
 6. `set -euo pipefail`: cualquier comando fallido detiene el deploy.
 
 **Pasos**
-1. Local: guardas 1–3 y `npm run build`.
+1. Local: guardas 1–3, `php artisan view:clear` (Tailwind escanea las vistas compiladas y las viejas inflan el CSS) y `npm run build`.
 2. `rsync` de `public/build/` al servidor (sin `--delete`, para no romper páginas servidas por el código anterior durante el deploy).
 3. SSH: `git pull --ff-only` + guarda 4; `composer install --no-dev --optimize-autoloader --no-scripts`; `php artisan package:discover`.
 4. SSH: respaldo de BD (abajo).

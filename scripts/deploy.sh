@@ -5,7 +5,8 @@
 #   scripts/deploy.sh
 #
 # 1. Verifica que el repo local está en la rama de deploy, limpio y al día con origin.
-# 2. Compila los assets (npm run build) y los sube con rsync a public/build.
+# 2. Limpia las vistas compiladas, compila los assets (npm run build) y los sube
+#    con rsync a public/build.
 # 3. Por SSH: git pull, composer install, package:discover, respaldo de la BD,
 #    migrate, caches.
 # 4. Comprueba el health check (/up).
@@ -50,6 +51,8 @@ local_sha="$(git rev-parse HEAD)"
     || fail "HEAD local no coincide con origin/$DEPLOY_BRANCH (haz push o pull primero)."
 
 step "Compilando assets"
+# Tailwind escanea storage/framework/views: las vistas compiladas viejas inflan el CSS.
+php artisan view:clear
 npm run build
 
 step "Subiendo public/build a $DEPLOY_HOST:$DEPLOY_PATH/public/build"
