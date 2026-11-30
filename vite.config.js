@@ -11,6 +11,11 @@ export default defineConfig({
         tailwindcss(),
     ],
     server: {
+        // The pages are served from buza.localhost / gestion.buza.localhost,
+        // while Vite serves assets from localhost:5173.
+        cors: {
+            origin: /^https?:\/\/(?:[a-z0-9-]+\.)*buza\.localhost(?::\d+)?$/,
+        },
         watch: {
             ignored: ['**/storage/framework/views/**'],
         },
