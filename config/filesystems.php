@@ -33,7 +33,9 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // Private files are never served over HTTP (Laravel 12 registers
+            // storage/{path} routes on every host when this is true).
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],
