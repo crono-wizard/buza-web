@@ -51,7 +51,7 @@ app/
     Users/           CreateUser, UpdateUser, ResetUserPassword, ResetUserTwoFactor, ToggleUserActive
     Catalog/         CreateSize, UpdateSize, CreateTopping, UpdateTopping, CreateProduct, UpdateProduct
     Pricing/         UpdateBasePrices, SetBranchOverride, ApplyBasePriceToAllBranches
-    CashSessions/    OpenCashSession, CloseCashSession, ReopenCashSession, RecalculateCashSession,
+    CashSessions/    OpenCashSession, CloseCashSession, ReopenCashSession, AdjustCashSession,
                      RecordCashMovement
     Sales/           CompleteSale, VoidSale, RecordPrint
     ManualSales/     IssueManualFolioBatch, CaptureManualSale
@@ -350,14 +350,18 @@ interface CashSessionScope
 - Bloqueo por sesión vieja: si existe una sesión abierta con `business_date` anterior a hoy, `pos.index` y `sales.store` responden con la pantalla "Cierra la caja del día anterior" (sin cierre automático).
 - `RecordCashMovement`: bloquea la sesión (`FOR UPDATE`), verifica que esté abierta y la Policy, guarda el movimiento y la bitácora.
 - `CloseCashSession`: `CashSessionSummaryBuilder` calcula totales, movimientos, `expected_cash`, arqueo opcional y `summary` JSON; dispara `CashSessionClosed`.
-- `ReopenCashSession` (admin): solo la última sesión del día de la sucursal y solo si no hay otra abierta; limpia `closed_at`/`closed_by`, registra `reopened_*` y bitácora.
-- `RecalculateCashSession`: para sesiones cerradas que cambian (anulación posterior al cierre, venta manual capturada); recalcula con `CashSessionSummaryBuilder`, registra `recalculated_*` y guarda los valores anteriores en la bitácora.
+- `ReopenCashSession` (admin): solo la última sesión del día de la sucursal y solo si no hay otra abierta. En una sola transacción: inserta en `cash_session_adjustments` una fila inmutable `reason = 'reopened'` con los totales, `summary`, arqueo y quién/cuándo había cerrado; limpia `closed_at`/`closed_by`; pone `last_adjusted_at` en `NULL`; registra `reopened_*` y bitácora. Así el cierre reemplazado no depende de la bitácora (que se purga a 12 meses).
+- `AdjustCashSession`: para sesiones cerradas que cambian (anulación posterior al cierre en `VoidSale`, venta manual capturada en `CaptureManualSale`). Recalcula con `CashSessionSummaryBuilder` e **inserta** una fila en `cash_session_adjustments` (motivo, venta, usuario, totales completos); actualiza `cash_sessions.last_adjusted_at`. Nunca modifica los totales del corte original. Bitácora `cash_session.adjusted` con la diferencia.
+- Ajuste vigente = el más reciente con `reason <> 'reopened'` posterior al cierre actual.
+- Vista del corte (admin): sección "Historial de cierres" con los cierres reemplazados por reaperturas (filas `reopened`).
+- Vista e impresión del corte: si hay ajuste, se muestra la etiqueta "Ajustado", el corte original, el ajuste vigente y la diferencia por total (`ajuste − original`), más la lista de ajustes con motivo y venta. El ticket ESC/POS del corte incluye la misma sección.
+- Sesiones `origin = manual_capture` no tienen corte original: `CaptureManualSale` actualiza sus totales directamente.
 
 ### 7.4 Talonario y captura de ventas manuales
-- `IssueManualFolioBatch`: reserva el rango (sección `manual_folio_batches` del modelo de datos) y registra bitácora. `ManualPadPdfRenderer` genera el PDF con `barryvdh/laravel-dompdf` desde una vista Blade (`pdf/manual-pad`), formato según P-20.
+- `IssueManualFolioBatch`: reserva el rango (sección `manual_folio_batches` del modelo de datos) y registra bitácora. `ManualPadPdfRenderer` genera el PDF con `barryvdh/laravel-dompdf` desde una vista Blade (`pdf/manual-pad`): hoja carta, 4 notas por hoja, solo original, 100 folios por defecto (editable al emitir).
 - `CaptureManualSale` (admin, `BranchContext::runFor($branch)`):
   1. Valida que el folio pertenezca a un talonario emitido de esa sucursal y no esté capturado (`UNIQUE(branch_id, is_manual, folio_number)` como respaldo).
-  2. Determina la sesión del día de la venta según P-19 (abierta → suma; cerrada → agrega y `RecalculateCashSession`; inexistente → crea sesión `origin = manual_capture` cerrada).
+  2. Determina la sesión del día de la venta (P-19): abierta → suma; cerrada → agrega la venta sin reabrir y llama `AdjustCashSession`; inexistente → crea una sesión cerrada `origin = manual_capture` con el fondo capturado por el admin.
   3. Reutiliza `OrderCalculator` (mismas reglas que el POS, precios vigentes).
   4. Guarda con `is_manual = 1`, `sold_at` real, `captured_by`, bitácora, y dispara `SaleCompleted`.
 
@@ -370,6 +374,7 @@ Sin cambios de esquema en ventas: se agregan tablas de stock y listeners `Decrem
 - `TicketDocumentBuilder` convierte una venta (cliente, copia de caja, reimpresión) o un corte en un `TicketDocument` neutral: lista de bloques (logo, texto centrado, línea separadora, fila clave/valor, texto en negrita, corte). Toma ancho de papel de la sucursal, leyenda y datos fiscales de `settings`.
 - `HtmlTicketRenderer` → vista Blade con CSS `@page { size: 58mm auto; margin: 0 }` y contenido a 48 mm (o 80/72 mm).
 - `EscPosTicketRenderer` → bytes ESC/POS con `mike42/escpos-php` sobre un `DummyPrintConnector` (en memoria): inicialización, codificación de caracteres para acentos (página de códigos de la impresora; verificar con la MP210 en la página de prueba), logo rasterizado a 384 puntos de ancho (cacheado), 32 columnas en fuente A para 58 mm (48 para 80 mm), corte de papel si la impresora lo soporta. Se entrega como base64.
+- **Compatibilidad de `mike42/escpos-php`**: al instalarlo se valida contra PHP 8.3 (instalación sin conflictos, sin *deprecations* en las pruebas de `EscPosTicketRenderer` y página de prueba correcta en la MP210). Si falla, se reemplaza por un generador ESC/POS propio en `app/Services/Printing` (comandos de inicialización, texto, alineación, negrita, raster de imagen `GS v 0` y corte) detrás de la misma interfaz del renderer, sin cambios para el resto de la app.
 - Ambos renderers consumen el mismo `TicketDocument`, así el contenido es idéntico en los dos formatos (DRY). Hay pruebas que comparan el texto de ambos.
 
 ### 8.2 Drivers en el cliente (`resources/js/printing`)
@@ -435,7 +440,7 @@ return [
         ],
         'default_paper_width' => 58,
     ],
-    'manual_pad' => ['default_folios' => 100],
+    'manual_pad' => ['default_folios' => 100, 'paper' => 'letter', 'per_page' => 4],
     'images' => ['slider' => 1920, 'gallery' => 1600, 'product' => 1000, 'thumb' => 400],
 ];
 ```
@@ -518,7 +523,7 @@ Plan Unlimited con SSH, Composer y Git disponibles. Sin root ni procesos permane
 | Tarea | Frecuencia |
 |---|---|
 | Detectar sesiones de caja abiertas de días anteriores y avisar en el dashboard | diaria 03:00 |
-| Purga de `login_logs` / `activity_logs` con más de 12 meses | mensual |
+| Purga de `login_logs` / `activity_logs` con más de 12 meses (`cash_session_adjustments` nunca se purga) | mensual |
 | Dump de BD a `storage/app/backups` con rotación (`mysqldump` vía SSH disponible) | diaria |
 | Limpieza de `sessions` y `cache` expirados | diaria |
 
@@ -526,7 +531,7 @@ Plan Unlimited con SSH, Composer y Git disponibles. Sin root ni procesos permane
 
 - Pest + `pest-plugin-laravel`. BD de pruebas MariaDB (para validar `CHECK`, columnas generadas y bloqueos); SQLite en memoria solo para pruebas unitarias que no tocan BD.
 - `tests/Unit`: `OrderCalculator`, `DiscountAllocator`, `DiscountLimit`, `PriceResolver`, `TicketDocumentBuilder`, `EscPosTicketRenderer` (bytes esperados, ancho de 32/48 columnas), `LegacyFolioClassifier`, `LegacyToppingMapper`, enums.
-- `tests/Feature`: un archivo por caso de uso (`CompleteSaleTest`, `OpenCashSessionTest`, `RecordCashMovementTest`, `ReopenCashSessionTest`, `CaptureManualSaleTest`, `IssueManualFolioBatchTest`, `ImportLegacyTest`, `BranchIsolationTest`, `LoginThrottleTest`, `AdminRequiresTwoFactorTest`, `AdminPasswordResetTest`, …).
+- `tests/Feature`: un archivo por caso de uso (`CompleteSaleTest`, `OpenCashSessionTest`, `RecordCashMovementTest`, `ReopenCashSessionTest` (el cierre anterior queda como fila `reopened` y sobrevive a la purga de bitácora), `AdjustCashSessionTest` (el corte original no cambia), `CaptureManualSaleTest`, `IssueManualFolioBatchTest`, `ImportLegacyTest`, `BranchIsolationTest`, `LoginThrottleTest`, `AdminRequiresTwoFactorTest`, `AdminPasswordResetTest`, …).
 - Pruebas obligatorias de aislamiento: un staff no puede leer ni escribir ventas, cajas ni movimientos de otra sucursal.
 - `ImportLegacyTest` usa un `buza.db` de muestra con folios `undefined`, `NaN` y duplicados.
 - Factories para todos los modelos; estados (`->admin()`, `->staff()`, `->closed()`, `->voided()`, `->manual()`, `->legacy()`).
@@ -538,7 +543,7 @@ Plan Unlimited con SSH, Composer y Git disponibles. Sin root ni procesos permane
 |---|---|
 | `laravel/fortify` | Login, throttling, 2FA TOTP, recuperación de contraseña (admin), cambio de contraseña (vistas propias en Blade). |
 | `intervention/image` (v3) | Redimensionar y convertir a WebP. |
-| `mike42/escpos-php` | Generar bytes ESC/POS (incluido logo rasterizado) en memoria. |
+| `mike42/escpos-php` | Generar bytes ESC/POS (incluido logo rasterizado) en memoria. Validar compatibilidad con PHP 8.3 al instalar; si falla, generador propio en `app/Services/Printing` (sección 8.1). |
 | `barryvdh/laravel-dompdf` | PDF del talonario. |
 | `pestphp/pest`, `pestphp/pest-plugin-laravel` | Pruebas. |
 | `laravel/pint` | Estilo de código. |

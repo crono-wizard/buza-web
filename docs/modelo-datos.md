@@ -37,6 +37,9 @@ erDiagram
     branches ||--o{ cash_sessions : ""
     users ||--o{ cash_sessions : "opened_by / closed_by"
     cash_sessions ||--o{ cash_movements : ""
+    cash_sessions ||--o{ cash_session_adjustments : ""
+    sales ||--o{ cash_session_adjustments : ""
+    users ||--o{ cash_session_adjustments : ""
     users ||--o{ cash_movements : ""
     branches ||--o{ manual_folio_batches : ""
     users ||--o{ manual_folio_batches : "issued_by"
@@ -139,6 +142,15 @@ erDiagram
         varchar type
         decimal amount
         varchar reason
+    }
+    cash_session_adjustments {
+        bigint id PK
+        bigint cash_session_id FK
+        bigint sale_id FK
+        bigint user_id FK
+        varchar reason
+        decimal net_total
+        decimal expected_cash
     }
     manual_folio_batches {
         bigint id PK
@@ -300,7 +312,7 @@ Los admin no necesitan filas aquí: en modo Venta pueden elegir cualquier sucurs
 | id | BIGINT UNSIGNED | no | PK |
 | user_id | BIGINT UNSIGNED | sí | FK `users` `ON DELETE SET NULL` |
 | branch_id | BIGINT UNSIGNED | sí | FK `branches` `ON DELETE SET NULL` |
-| action | VARCHAR(64) | no | Ej. `sale.voided`, `sale.discount_applied`, `cash_movement.created`, `cash_session.recalculated`, `manual_sale.captured`. |
+| action | VARCHAR(64) | no | Ej. `sale.voided`, `sale.discount_applied`, `cash_movement.created`, `cash_session.adjusted`, `manual_sale.captured`. |
 | subject_type | VARCHAR(100) | sí | Clase/alias del modelo. |
 | subject_id | BIGINT UNSIGNED | sí | |
 | properties | JSON | sí | Antes/después, motivo, etc. |
@@ -402,14 +414,14 @@ PK `(topping_id, topping_category_id)`, ambas FK `ON DELETE CASCADE`; `INDEX(top
 | branch_id | BIGINT UNSIGNED | no | FK `branches` |
 | scope_key | VARCHAR(64) | no | Clave de alcance calculada por la regla vigente. Por sucursal: `branch:{id}`. Por cajero: `branch:{id}:user:{id}`. |
 | open_scope_key | VARCHAR(64) | sí | **Columna generada** `STORED`: `IF(closed_at IS NULL, scope_key, NULL)`. `UNIQUE`. |
-| origin | VARCHAR(20) | no | `CHECK (origin IN ('pos','manual_capture','legacy'))`. Default `pos`. `manual_capture` = creada al capturar ventas manuales de un día sin sesión (P-19); `legacy` = creada por la migración. |
+| origin | VARCHAR(20) | no | `CHECK (origin IN ('pos','manual_capture','legacy'))`. Default `pos`. `manual_capture` = creada al capturar ventas manuales de un día sin sesión (P-19); sus totales se actualizan con cada captura porque no hay corte original. `legacy` = creada por la migración. |
 | business_date | DATE | no | Día de negocio. |
 | opened_by | BIGINT UNSIGNED | no | FK `users` |
 | opened_at | DATETIME | no | |
 | opening_float | DECIMAL(10,2) | no | Fondo inicial obligatorio (puede ser 0). `CHECK (opening_float >= 0)`. |
 | closed_by | BIGINT UNSIGNED | sí | FK `users` |
 | closed_at | DATETIME | sí | |
-| sales_count | INT UNSIGNED | sí | Ventas completadas (folios). Se llenan al cerrar y al recalcular. |
+| sales_count | INT UNSIGNED | sí | Ventas completadas (folios). Los totales de esta tabla son el **corte original**: se llenan al cerrar y no se modifican después (los cambios posteriores van a `cash_session_adjustments`), salvo en sesiones `origin = manual_capture` y al volver a cerrar tras una reapertura (el cierre anterior queda antes como fila `reopened` en `cash_session_adjustments`). |
 | items_count | INT UNSIGNED | sí | Helados (Σ quantity). |
 | voided_count | INT UNSIGNED | sí | |
 | manual_sales_count | INT UNSIGNED | sí | |
@@ -425,9 +437,8 @@ PK `(topping_id, topping_category_id)`, ambas FK `ON DELETE CASCADE`; `INDEX(top
 | counted_cash | DECIMAL(12,2) | sí | Arqueo opcional. |
 | cash_difference | DECIMAL(12,2) | sí | counted − expected (nulo si no hubo arqueo). |
 | summary | JSON | sí | Desglose congelado: por producto, tamaño, modalidad, topping; descuentos por tipo y motivo (conteo y monto); movimientos; anuladas (indicando si fueron después del cierre); ventas manuales. |
-| recalculated_at | DATETIME | sí | Última vez que se recalcularon los totales de una sesión cerrada (CAJ-11). |
-| recalculated_by | BIGINT UNSIGNED | sí | FK `users` |
-| reopened_at | DATETIME | sí | Última reapertura por admin. |
+| last_adjusted_at | DATETIME | sí | Fecha del ajuste vigente; no nulo = el corte se muestra como "Ajustado" (CAJ-11). Se pone en `NULL` al reabrir. |
+| reopened_at | DATETIME | sí | Última reapertura por admin (el detalle de cada cierre reemplazado está en `cash_session_adjustments`, `reason = 'reopened'`). |
 | reopened_by | BIGINT UNSIGNED | sí | FK `users` |
 | notes | VARCHAR(500) | sí | |
 | timestamps | | | |
@@ -457,6 +468,43 @@ Cambio a "por cajero": solo se cambia la implementación de `CashSessionScope` (
 
 `INDEX(cash_session_id)`; `INDEX(branch_id, moved_at)`.
 Solo se registran en sesiones abiertas (regla de app en la Action; se valida bajo `FOR UPDATE` de la sesión). No se editan ni borran; un error se corrige con un movimiento compensatorio documentado en el motivo (se puede agregar el tipo `adjustment` más adelante si hace falta).
+
+#### `cash_session_adjustments` (ajustes e historial de cierres)
+Historial inmutable de los totales de una sesión. Hay dos clases de fila según `reason`:
+- **Ajuste** (`manual_sale`, `void_after_close`): foto de los totales **recalculados** de una sesión cerrada tras un cambio. El corte original permanece intacto en `cash_sessions`.
+- **Cierre reemplazado** (`reopened`): foto de los totales del **cierre anterior** en el momento en que un admin reabre la sesión (P-11). Conserva el cierre que la reapertura deja sin efecto.
+
+Esta tabla **no se purga** (la retención de 12 meses de P-16 aplica solo a `login_logs` y `activity_logs`).
+
+| Columna | Tipo | Nulo | Notas |
+|---|---|---|---|
+| id | BIGINT UNSIGNED | no | PK |
+| cash_session_id | BIGINT UNSIGNED | no | FK `cash_sessions` |
+| reason | VARCHAR(20) | no | `CHECK (reason IN ('manual_sale','void_after_close','reopened'))` |
+| sale_id | BIGINT UNSIGNED | sí | FK `sales`: venta capturada o anulada que originó el ajuste. Nulo en `reopened`. |
+| user_id | BIGINT UNSIGNED | no | FK `users`: admin que provocó el ajuste o que reabrió la sesión. |
+| superseded_closed_at | DATETIME | sí | Solo `reopened`: fecha del cierre reemplazado. |
+| superseded_closed_by | BIGINT UNSIGNED | sí | Solo `reopened`: FK `users`, quién había cerrado. |
+| counted_cash | DECIMAL(12,2) | sí | Solo `reopened`: arqueo del cierre reemplazado. |
+| sales_count, items_count, voided_count, manual_sales_count | INT UNSIGNED | no | Totales recalculados. |
+| gross_total, discount_total, net_total, extras_total, cash_total, card_total, withdrawals_total, expenses_total, expected_cash | DECIMAL(12,2) | no | Totales recalculados (mismo criterio que el cierre). |
+| cash_difference | DECIMAL(12,2) | sí | Ajustes: contra el `counted_cash` del corte original (el arqueo no se repite). `reopened`: la diferencia que tenía el cierre reemplazado. |
+| summary | JSON | no | Desglose recalculado. |
+| created_at | DATETIME | no | |
+
+Constraints:
+- `CHECK ((reason = 'reopened') = (sale_id IS NULL))`.
+- `CHECK (reason = 'reopened' OR (superseded_closed_at IS NULL AND superseded_closed_by IS NULL AND counted_cash IS NULL))`.
+- `CHECK (reason <> 'reopened' OR (superseded_closed_at IS NOT NULL AND superseded_closed_by IS NOT NULL))`.
+
+`INDEX(cash_session_id, created_at)`; `INDEX(sale_id)`.
+
+Reglas:
+- Solo se insertan filas; nunca se actualizan ni borran (la app no expone edición; sin `ON DELETE CASCADE` desde `cash_sessions`).
+- **Reapertura** (P-11): en la misma transacción que limpia `closed_at`/`closed_by` se inserta la fila `reopened` con todos los totales, `summary`, arqueo y quién/cuándo cerró. Después, `cash_sessions.last_adjusted_at` vuelve a `NULL` y el nuevo cierre escribe el nuevo corte original en `cash_sessions`.
+- **Ajuste vigente**: la fila más reciente con `reason <> 'reopened'` y `created_at > cash_sessions.closed_at` (posterior al cierre actual). Los ajustes anteriores a una reapertura quedan como historial del cierre reemplazado.
+- Diferencia mostrada en el corte = ajuste vigente − corte original (por cada total).
+- El historial de cierres de una sesión = filas `reopened` (cierres reemplazados, en orden) + el cierre actual en `cash_sessions`.
 
 #### `manual_folio_batches` (talonarios emitidos)
 | Columna | Tipo | Nulo | Notas |
@@ -636,6 +684,7 @@ Se leen con caché (invalidada al guardar). No se usan para nada que necesite in
 |---|---|---|
 | CashSession | sí | sí |
 | CashMovement | sí | sí |
+| CashSessionAdjustment | vía relación | no (se consulta siempre desde CashSession) |
 | Sale | sí | sí |
 | SaleItem | sí | sí |
 | PrintLog | vía relación | no (se consulta siempre desde Sale/CashSession) |
@@ -670,13 +719,13 @@ El scope filtra por la sucursal activa del contexto actual. Si no hay sucursal a
 | `usuarios` (`admin/user`) | `users` (`admin/staff`) + `branch_user` |
 | `logs` | `activity_logs` + `login_logs` (no se migran; ver 6) |
 | `sync_queue` | Eliminada |
-| — | `branches`, `cash_sessions`, `cash_movements`, `manual_folio_batches`, `print_logs`, `products`, `sliders`, `gallery_images`, `settings` |
+| — | `branches`, `cash_sessions`, `cash_movements`, `cash_session_adjustments`, `manual_folio_batches`, `print_logs`, `products`, `sliders`, `gallery_images`, `settings` |
 
 ## 6. Migración de `buza.db` (comando `buza:import-legacy`)
 
 Destino: sucursal `PAD`. Idempotente por `legacy_folio` + fecha + hora + vendor (se puede repetir en staging; en producción se ejecuta una vez).
 
-1. **Usuarios**: por cada `vendor` distinto se crea (o reutiliza) un usuario `staff` **inactivo**, contraseña aleatoria, asignado a `PAD`. `vendor` vacío: P-21.
+1. **Usuarios**: por cada `vendor` distinto se crea (o reutiliza) un usuario `staff` **inactivo**, contraseña aleatoria, asignado a `PAD`. Las ventas con `vendor` vacío se asignan al usuario inactivo genérico `legacy-desconocido` (P-21).
 2. **Catálogo**: tamaños y toppings legacy se mapean por nombre normalizado (sin acentos, minúsculas). Lo que no se mapea se conserva solo como snapshot (`size_name`, `topping_name`) y se reporta.
 3. **Agrupación**: filas de `ventas` agrupadas por (`fecha`, `folio`, `vendor`, `hora`) → una venta; `linea` define `line_number`.
 4. **Folios**: válido = numérico y su número aparece en un solo grupo. Válido → `folio_number` = número, `folio` = `PAD-%06d`. Inválido (`undefined`, `NaN`, vacío, no numérico) o repetido en más de un grupo (todas las ocurrencias, ej. 1440) → `folio_number` NULL, `folio` = `LEG-%06d` consecutivo propio. Siempre `legacy_folio` = texto original e `is_legacy = 1`.

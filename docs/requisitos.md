@@ -109,7 +109,7 @@
 ### 3.7 Sesiones de caja (CAJ)
 - **CAJ-01** Abrir sesión: usuario que abre, fecha/hora, sucursal y **fondo inicial obligatorio** (se permite 0).
 - **CAJ-02** La BD impide dos sesiones abiertas con la misma clave de alcance (hoy: misma sucursal).
-- **CAJ-03** Regla vigente: una sesión por sucursal por día de negocio (turno vespertino). No se puede abrir una segunda sesión el mismo día en la misma sucursal; solo un admin puede **reabrir la última sesión del día** si se cerró por error.
+- **CAJ-03** Regla vigente: una sesión por sucursal por día de negocio (turno vespertino). No se puede abrir una segunda sesión el mismo día en la misma sucursal; solo un admin puede **reabrir la última sesión del día** si se cerró por error. Al reabrir, los totales del cierre anterior se guardan como registro inmutable del historial de cierres (no solo en la bitácora) y siguen consultables en el corte; el nuevo cierre pasa a ser el corte vigente.
 - **CAJ-04** Ver corte en curso: total bruto, descuentos, total neto, número de ventas (folios), número de helados (líneas), ticket promedio por venta, extras, efectivo, tarjeta, movimientos de efectivo, efectivo esperado, desglose por producto, tamaño, modalidad, topping y descuentos (por tipo, monto y motivo), listado de ventas con reimpresión.
 - **CAJ-05** Cerrar sesión: usuario que cierra, fecha/hora, totales congelados y desglose guardado; efectivo esperado = fondo + efectivo vendido − retiros − gastos; **arqueo opcional** (efectivo contado y diferencia). Imprimir corte.
 - **CAJ-06** Las ventas anuladas aparecen en el corte como anuladas y no suman. Las anuladas después del cierre aparecen marcadas como "Anulada después del cierre".
@@ -117,7 +117,7 @@
 - **CAJ-08** Consultar cortes cerrados (staff: los de su sucursal activa; admin: todos) y reimprimirlos.
 - **CAJ-09** Una sesión que sigue abierta al día siguiente bloquea nuevas ventas en la sucursal hasta que se cierre manualmente. No hay cierre automático.
 - **CAJ-10** Movimientos de efectivo dentro de una sesión abierta: tipo (retiro | gasto), monto (> 0), motivo obligatorio, usuario y hora. Restan al efectivo esperado y aparecen en el corte. El admin siempre puede registrarlos; el staff solo si tiene el permiso USR-06. Quedan en bitácora.
-- **CAJ-11** Cuando una sesión cerrada cambia (anulación posterior al cierre o captura de venta manual), sus totales se recalculan, se registra quién y cuándo recalculó, y queda en bitácora con los valores anteriores.
+- **CAJ-11** Cuando una sesión cerrada cambia (anulación posterior al cierre o captura de venta manual), **el corte original no se sobrescribe**: se guarda un ajuste con los totales recalculados por separado (quién, cuándo, motivo y venta que lo originó). El corte muestra la etiqueta "Ajustado", los totales originales, los ajustados y la diferencia. Cada ajuste queda en bitácora. Puede haber varios ajustes; el vigente es el más reciente posterior al cierre actual.
 
 ### 3.8 Tickets e impresión (TIC)
 - **TIC-01** Ticket cliente con logo, nombre y dirección de sucursal, folio (`PAD-000123`), fecha, hora, quién atendió, líneas (producto, tamaño, modalidad, incluidos, toppings, extras con importe, nota, subtotal), subtotal, descuento, total, método de pago (con desglose si es mixto), mensaje de despedida, datos fiscales opcionales (razón social, RFC) y leyenda legal (default "Este ticket no es un comprobante fiscal"), configurables en datos generales.
@@ -137,15 +137,18 @@
 
 ### 3.9 Anulaciones (ANU)
 - **ANU-01** Una venta no se borra: se anula con motivo obligatorio, usuario y fecha. El folio no se reutiliza.
-- **ANU-02** Permisos: el staff solo puede anular ventas de la sesión abierta de su sucursal activa; el admin siempre. Después del cierre solo el admin, y la venta queda marcada en el corte (CAJ-06) con recálculo (CAJ-11).
+- **ANU-02** Permisos: el staff solo puede anular ventas de la sesión abierta de su sucursal activa; el admin siempre. Después del cierre solo el admin, y la venta queda marcada en el corte (CAJ-06), que pasa a "Ajustado" (CAJ-11).
 - **ANU-03** La anulación dispara `SaleVoided` (para revertir stock en el futuro).
 
 ### 3.10 Talonario y ventas manuales (MAN) — plan B sin internet
-- **MAN-01** El admin genera un talonario imprimible en PDF para una sucursal, indicando cuántos folios. Cada nota lleva folio preimpreso de la serie manual de la sucursal (`PAD-M-0001`, consecutivo propio que no reinicia ni se repite), nombre de la sucursal y campos para fecha, hora, vendedor, y por helado: producto, tamaño, modalidad, toppings, extras; además total, descuento y motivo, y método de pago.
+- **MAN-01** El admin genera un talonario imprimible en PDF para una sucursal, indicando cuántos folios. Cada nota lleva folio preimpreso de la serie manual de la sucursal (`PAD-M-0001`, consecutivo propio que no reinicia ni se repite), nombre de la sucursal y campos para fecha, hora, vendedor, y por helado: producto, tamaño, modalidad, toppings, extras; además total, descuento y motivo, y método de pago. Formato: hoja carta, 4 notas por hoja, solo original (se queda en la tienda), 100 folios por talonario por defecto (editable al generar).
 - **MAN-02** Generar un talonario reserva el rango de folios impreso (queda registrado quién lo generó y cuándo). Se puede volver a descargar un rango ya emitido.
 - **MAN-03** Pantalla "Captura de ventas manuales" (admin): sucursal, folio del talonario (debe estar dentro de un rango emitido y no haberse capturado), fecha y hora reales de la venta, usuario que vendió, líneas, descuento con motivo y pago. Se aplican las mismas reglas de cálculo que el POS, con los precios vigentes al momento de la captura.
 - **MAN-04** La venta capturada queda con `is_manual = true`, el folio manual, quién la capturó y cuándo, y en bitácora.
-- **MAN-05** Se asigna a la sesión de caja del día de la venta en esa sucursal: si la sesión está abierta, suma normalmente; si es la última del día y está cerrada, el admin la reabre (CAJ-03) o se recalcula (CAJ-11) según P-19.
+- **MAN-05** Se asigna a la sesión de caja del día de la venta en esa sucursal:
+  - sesión abierta → suma normalmente;
+  - sesión cerrada → se agrega la venta sin reabrir la sesión y se genera un ajuste del corte (CAJ-11), conservando el corte original;
+  - no hubo sesión ese día → la captura crea una sesión ya cerrada para ese día (origen "captura manual"), con fondo capturado por el admin; como no existe un corte original, sus totales se actualizan con cada captura.
 - **MAN-06** El corte y los reportes distinguen las ventas manuales (conteo y monto).
 
 ### 3.11 Reportes (REP) — admin en modo Administración
@@ -168,17 +171,17 @@
 - **WEB-08** El sitio no contiene enlaces ni referencias a la gestión.
 
 ### 3.13 Bitácora de actividad (BIT)
-- **BIT-01** Registrar acciones relevantes: logins (AUT-10), cambios de usuarios, sucursales, catálogo, precios, sitio, apertura/cierre/reapertura/recálculo de caja, movimientos de efectivo, ventas, descuentos, anulaciones, reimpresiones, talonarios emitidos, ventas manuales capturadas.
+- **BIT-01** Registrar acciones relevantes: logins (AUT-10), cambios de usuarios, sucursales, catálogo, precios, sitio, apertura/cierre/reapertura/ajuste de caja, movimientos de efectivo, ventas, descuentos, anulaciones, reimpresiones, talonarios emitidos, ventas manuales capturadas.
 - **BIT-02** Cada registro: usuario, sucursal (si aplica), acción, entidad afectada, detalle (antes/después cuando aplique), IP, fecha.
 - **BIT-03** Consulta con filtros por usuario, sucursal, acción y fechas (admin).
-- **BIT-04** Retención de 12 meses para bitácora de logins y de actividad; purga mensual vía scheduler.
+- **BIT-04** Retención de 12 meses para bitácora de logins y de actividad; purga mensual vía scheduler. La información que debe conservarse sin límite (ajustes de cortes y cierres reemplazados por reaperturas) vive en tablas propias que no se purgan, no en la bitácora.
 
 ### 3.14 Migración del legacy (MIG)
 - **MIG-01** Comando de consola que importa `buza.db` a la sucursal Pádel (`PAD`). Idempotente: se puede ejecutar en staging tantas veces como haga falta; en producción una sola vez antes de la puesta en marcha.
 - **MIG-02** Las filas de `ventas` (una por línea) se agrupan en ventas por (fecha, folio, vendor, hora); cada grupo genera una venta con sus líneas y toppings.
 - **MIG-03** Folios válidos y no repetidos conservan su número en la serie regular de `PAD` (`PAD-001234`). Folios inválidos (`undefined`, `NaN`, vacíos, no numéricos) y **todas** las ocurrencias de un folio repetido (ej. 1440) reciben folio legacy `LEG-000001…`. El folio original se conserva en `legacy_folio`.
 - **MIG-04** Todas las ventas migradas quedan con `is_legacy = true`.
-- **MIG-05** Por cada `vendor` legacy se crea (o reutiliza) un usuario **inactivo** con rol staff, asignado a `PAD`.
+- **MIG-05** Por cada `vendor` legacy se crea (o reutiliza) un usuario **inactivo** con rol staff, asignado a `PAD`. Las ventas con `vendor` vacío se asignan al usuario inactivo genérico `legacy-desconocido`.
 - **MIG-06** Se crea una sesión de caja cerrada (legacy) por cada día con ventas, con totales calculados.
 - **MIG-07** El consecutivo regular de `PAD` arranca después del máximo folio válido migrado.
 - **MIG-08** Toppings, tamaños y modalidades legacy se mapean al catálogo nuevo; los nombres se conservan como snapshot. Los descuentos prorrateados se toman tal cual; el pago se suma por venta.
@@ -307,6 +310,7 @@ Formato: **HU-xx** Como *rol*, quiero *acción*, para *beneficio*. Criterios de 
 **HU-14** Como admin, quiero reabrir la caja del día si se cerró por error, para seguir vendiendo.
 - CA1: solo se puede reabrir la última sesión del día de esa sucursal.
 - CA2: la reapertura queda en bitácora.
+- CA3: los totales del cierre anterior se conservan en el historial de cierres de la sesión y siguen visibles después de la purga de la bitácora.
 
 **HU-15** Como staff, quiero anular una venta de mi caja abierta con motivo, para corregir errores.
 - CA1: la venta anulada no suma en corte ni reportes, pero sigue visible como anulada.
@@ -321,6 +325,7 @@ Formato: **HU-xx** Como *rol*, quiero *acción*, para *beneficio*. Criterios de 
 - CA1: el folio debe pertenecer a un talonario emitido de esa sucursal y no estar capturado.
 - CA2: la venta queda marcada como manual y suma a la sesión de caja de ese día.
 - CA3: queda en bitácora quién la capturó.
+- CA4: si la caja de ese día ya estaba cerrada, el corte original se conserva y el corte muestra "Ajustado" con la diferencia.
 
 ### Administración
 **HU-18** Como admin, quiero ver los ingresos por día de cada sucursal o del total, para seguir el negocio.
@@ -382,15 +387,18 @@ Formato: **HU-xx** Como *rol*, quiero *acción*, para *beneficio*. Criterios de 
 | P-16 | Bitácoras con retención de 12 meses, purga mensual vía scheduler. | 2026-11-29 |
 | P-17 | El admin en modo Venta usa la sesión abierta de la sucursal; si no hay, la abre él. | 2026-11-29 |
 | P-18 | Ticket configurable desde datos generales; leyenda por defecto "Este ticket no es un comprobante fiscal"; campos opcionales de razón social y RFC. | 2026-11-29 |
+| P-19 | Ventas manuales: sesión del día abierta → suma normal; sesión cerrada → se agrega la venta sin reabrir y se genera un ajuste; sin sesión ese día → la captura crea una sesión cerrada (`origin = manual_capture`) con fondo capturado por el admin. El corte original no se sobrescribe: los totales originales y los recalculados se guardan por separado, y el corte muestra "Ajustado" con la diferencia y bitácora. Aplica también a anulaciones posteriores al cierre. | 2026-11-29 |
+| P-20 | Talonario: hoja carta, 4 notas por hoja, solo original (para la tienda), 100 folios por defecto. | 2026-11-29 |
+| P-21 | Ventas legacy con `vendor` vacío se asignan al usuario inactivo genérico `legacy-desconocido`. | 2026-11-29 |
 
-Decisiones técnicas complementarias (2026-11-29): Alpine.js con build `@alpinejs/csp` para que la CSP no requiera `unsafe-eval`; `SESSION_DRIVER=database`; Tailwind CSS + Vite confirmado.
+Decisiones técnicas complementarias (2026-11-29):
+- Alpine.js con build `@alpinejs/csp` para que la CSP no requiera `unsafe-eval`.
+- `SESSION_DRIVER=database`.
+- Tailwind CSS + Vite confirmado.
+- Aprobados: serie separada para folios manuales (`PAD-M-0001`) referenciando el talonario; tope de descuento solo para staff; todas las ocurrencias de un folio legacy repetido pasan a `LEG-…`.
+- `mike42/escpos-php` se valida contra PHP 8.3 al instalarlo; si no es compatible, se reemplaza por un generador ESC/POS propio en `app/Services/Printing`.
+- Reapertura (complemento de P-11 y P-16): los totales del cierre anterior se guardan como fila inmutable en `cash_session_adjustments` con `reason = 'reopened'`, tabla que no se purga; la bitácora solo registra el evento.
 
 ## 7. Preguntas abiertas
 
-Surgieron al aplicar las decisiones anteriores.
-
-| ID | Tema | Pregunta | Propuesta inicial |
-|---|---|---|---|
-| P-19 | Ventas manuales en sesiones cerradas | P-07 dice "suma a la sesión del día (o la reabre según P-11)". Reabrir solo es posible si es la última sesión del día **y** no hay otra sesión abierta en la sucursal (la constraint impide dos abiertas). Caso típico: la caída fue ayer y hoy ya hay caja abierta. ¿Qué hacer? Y si ese día no hubo ninguna sesión (caída desde la apertura), ¿se crea una? | (a) Sesión del día abierta → suma normal. (b) Sesión cerrada → se agrega la venta y se **recalculan** los totales del corte sin reabrirla (CAJ-11), con bitácora. (c) Sin sesión ese día → la captura crea una sesión cerrada para ese día, con fondo capturado por el admin, marcada como generada por captura manual. |
-| P-20 | Formato físico del talonario | Tamaño de hoja y número de notas por hoja; ¿original y copia (cliente/tienda)? ¿Cuántos folios por talonario por defecto? | Hoja carta, 4 notas por hoja, original para tienda (el cliente no recibe comprobante en el plan B); 100 folios por defecto. |
-| P-21 | Ventas legacy sin `vendor` | Si una fila legacy tiene `vendor` vacío, ¿a qué usuario se asigna? | Usuario inactivo genérico `legacy-desconocido`. |
+No hay preguntas abiertas a la fecha (2026-11-29).

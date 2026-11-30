@@ -30,6 +30,7 @@ Si una tarea depende de una pregunta abierta `P-xx` sin resolver, se señala y s
 - Multi-sucursal con `branch_id` y `BranchScope` (falla cerrado). Nunca una tabla por sucursal.
 - Dinero en `DECIMAL(10,2)` y cálculos centralizados en `app/Services/Pricing`. Nunca `float` para dinero.
 - Los importes, folios, fechas y horas los calcula siempre el servidor; nunca confiar en valores del cliente.
+- Cortes de caja cerrados nunca se sobrescriben: los cambios posteriores generan ajustes (`cash_session_adjustments`) y el corte se muestra como "Ajustado".
 - Tickets y cortes: un solo `TicketDocument` renderizado a HTML y a ESC/POS; los drivers de impresión (navegador, RawBT, QZ Tray futuro) viven en `resources/js/printing` y son intercambiables. iPad/iOS fuera de alcance.
 
 ## Alpine y CSP
@@ -55,9 +56,10 @@ Orden obligatorio, una funcionalidad a la vez:
 ## Git
 - Ramas: `main` (producción), `develop` (integración / staging), `feature/<nombre>` y `bugfix/<nombre>` creadas desde `develop`.
 - **Nunca hacer commit ni push a `main`.** Todo trabajo se hace en `feature/*` o `bugfix/*` desde `develop`; `main` solo recibe merges desde `develop` tras validar en staging.
+- **Regla permanente: Claude Code nunca ejecuta `git commit`, `git push`, `git merge` ni `git rebase`.** Solo puede usar `git status`, `git diff` y `git log` para revisar.
+- Al terminar cada tarea, Claude Code propone el mensaje de commit (Conventional Commits) y el usuario hace el commit y el push.
 - Conventional Commits: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `style:`, `perf:`.
 - Commits pequeños y enfocados. No commitear `.env` ni secretos.
-- No hacer commit, push ni merge sin que se pida.
 
 ## Seguridad
 - Desde el inicio, no "después": autorización en servidor (Policies/Gates), CSRF, validación con FormRequest, escape en Blade (`{{ }}`; `{!! !!}` prohibido salvo justificación).
