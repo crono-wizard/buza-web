@@ -18,6 +18,7 @@ Si una tarea depende de una pregunta abierta `P-xx` sin resolver, se señala y s
 - Laravel 12, PHP 8.3, MariaDB. Desarrollo local con MariaDB LTS estable; el código se limita a funciones de **MariaDB ≥ 10.6**.
 - Blade + Vite + **Tailwind CSS** + **Alpine.js con el build `@alpinejs/csp`**.
 - Hosting compartido Hostinger (SSH, Composer y Git disponibles): sin root, sin procesos permanentes, sin websockets, sin colas persistentes. Scheduler vía cron. Eventos síncronos (`QUEUE_CONNECTION=sync`).
+- Hostinger tiene deshabilitados `proc_open`/`exec`: toda tarea programada corre **en proceso** con `Schedule::call()` + `Artisan::call()`. Nunca `Schedule::command()`, `Schedule::exec()` ni llamadas a shell desde la app.
 - `SESSION_DRIVER=database` (necesario para invalidar sesiones de usuarios desactivados).
 - Dominios: `buza.click` (sitio) y `gestion.buza.click` (gestión); staging `dev.buza.click` y `gestion-dev.buza.click`. Un solo proyecto con rutas por dominio.
 - Entornos: local (WSL) → staging → producción. **Nunca se publica de local a producción.**
