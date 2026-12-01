@@ -39,23 +39,21 @@ class RecordAuthenticationEvents
 
     public function onFailed(Failed $event): void
     {
+        // Fortify's custom authentication callback fires Failed without the user.
+        $username = $this->normalize($event->credentials[Fortify::username()] ?? null);
+
         $this->record(
             LoginEvent::Failed,
-            $this->asUser($event->user),
-            $event->credentials[Fortify::username()] ?? null,
+            $this->asUser($event->user) ?? $this->findUser($username),
+            $username,
         );
     }
 
     public function onLockout(Lockout $event): void
     {
-        $username = $event->request->input(Fortify::username());
-        $username = is_string($username) ? mb_strtolower(trim($username)) : null;
+        $username = $this->normalize($event->request->input(Fortify::username()));
 
-        $this->record(
-            LoginEvent::Locked,
-            $username ? User::where('username', $username)->first() : null,
-            $username,
-        );
+        $this->record(LoginEvent::Locked, $this->findUser($username), $username);
     }
 
     public function onTwoFactorFailed(TwoFactorAuthenticationFailed $event): void
@@ -91,6 +89,16 @@ class RecordAuthenticationEvents
     private function record(LoginEvent $event, ?User $user, ?string $username = null): void
     {
         $this->logger->record($event, $user, $username, request()->ip(), request()->userAgent());
+    }
+
+    private function normalize(mixed $username): ?string
+    {
+        return is_string($username) ? mb_strtolower(trim($username)) : null;
+    }
+
+    private function findUser(?string $username): ?User
+    {
+        return $username ? User::where('username', $username)->first() : null;
     }
 
     private function asUser(?Authenticatable $user): ?User

@@ -41,9 +41,11 @@ it('ships the logo and icon files referenced by the page', function (string $pat
 })->with(['images/logo.jpg', 'images/logo.webp', 'favicon.ico', 'apple-touch-icon.png']);
 
 it('serves the management app on the management domain', function () {
-    $this->get(gestionUrl())
+    $this->get(gestionUrl())->assertRedirect(gestionUrl('/login'));
+
+    $this->get(gestionUrl('/login'))
         ->assertOk()
-        ->assertSee('Aplicación de gestión')
+        ->assertSee('BUZA Gestión')
         ->assertSee('<meta name="robots" content="noindex, nofollow">', false);
 });
 

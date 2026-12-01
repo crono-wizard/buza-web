@@ -75,6 +75,11 @@ return [
 
     'home' => '/',
 
+    // Go straight to the login screen after logging out.
+    'redirects' => [
+        'logout' => '/login',
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Fortify Routes Prefix / Subdomain
@@ -114,8 +119,10 @@ return [
     |
     */
 
+    // login => null: Fortify then runs EnsureLoginIsNotThrottled in the pipeline
+    // with App\Services\Auth\LoginRateLimiter (AUT-02).
     'limiters' => [
-        'login' => 'login',
+        'login' => null,
         'two-factor' => 'two-factor',
     ],
 
@@ -130,7 +137,7 @@ return [
     |
     */
 
-    'views' => false,
+    'views' => true,
 
     /*
     |--------------------------------------------------------------------------

@@ -180,7 +180,7 @@ Middleware común a todo el dominio: `NoIndex`, `SecurityHeaders`.
 
 | Método | URL | Nombre | Middleware |
 |---|---|---|---|
-| GET/POST | `/login` | `login` | `guest`, throttle `login` |
+| GET/POST | `/login` | `login` | `guest`; bloqueo AUT-02 en el pipeline de Fortify (§10.2) |
 | POST | `/logout` | `logout` | `auth` |
 | GET/POST | `/recuperar` | `password.request` / `password.email` | `guest`, throttle; solo envía correo si el usuario es admin |
 | GET/POST | `/restablecer/{token}` | `password.reset` / `password.update` | `guest` |
@@ -403,7 +403,7 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 
 | Requisito | Implementación |
 |---|---|
-| Login, rate limit, bloqueo | Laravel Fortify con login por `username` (normalizado a minúsculas), sin registro público y solo en el dominio de gestión. Implementado en la base: `RateLimiter::for('login')` 5/min por `username|ip`. **Pendiente de AUT-02 (módulo de autenticación):** límite adicional de 20/min por IP y bloqueo temporal de 15 min registrando el evento `locked`. |
+| Login, rate limit, bloqueo | Laravel Fortify con login por `username` (normalizado a minúsculas), sin registro público y solo en el dominio de gestión. `AuthenticateUser` rechaza usuarios inactivos con el mismo mensaje genérico. Sin "recordarme" (`DisableRememberMe` en el pipeline de login). AUT-02 con `App\Services\Auth\LoginRateLimiter`, que reemplaza al limitador de Fortify (ver 10.2). |
 | 2FA | Fortify TOTP + códigos de recuperación. Obligatorio para admin (middleware `RequireTwoFactorForAdmins` redirige a `/seguridad/2fa` si `two_factor_confirmed_at` es nulo); opcional para staff. |
 | Recuperación de contraseña | Fortify `resetPasswords` con broker que solo envía a usuarios admin activos; respuesta idéntica exista o no el usuario. SMTP de Hostinger. **Pendiente (módulo de autenticación, P-14):** en la base la feature está habilitada sin vistas y sin restricción de rol; la restricción a admin se implementa junto con la columna `role`. |
 | Contraseña temporal | `must_change_password` + middleware `EnsurePasswordChanged`. |
@@ -422,6 +422,22 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 - Los datos iniciales de un componente se pasan por atributos `data-*` o un `<script type="application/json">` leído por el componente (no ejecutable), nunca con `<script>` inline.
 - CSP base de la gestión: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'`. Ajustes previstos: iframe de mapas de Google en el sitio público (`frame-src https://www.google.com`), `connect-src wss://localhost.qz.io:8181` cuando llegue QZ Tray. La URL `intent:base64,…#Intent;scheme=rawbt;…` de RawBT es navegación, no requiere excepción de CSP.
 - Tailwind genera CSS estático vía Vite: no hay estilos inline que requieran `unsafe-inline` (evitar atributos `style=`; usar clases).
+
+### 10.2 Bloqueo de login (AUT-02) e IP compartida
+
+**Funcionamiento** (`App\Services\Auth\LoginRateLimiter`, registrado en el contenedor en lugar del `LoginRateLimiter` de Fortify; `fortify.limiters.login = null` para que Fortify use `EnsureLoginIsNotThrottled` en el pipeline):
+- Solo cuentan los intentos **fallidos** (Fortify llama a `increment()` al fallar). Contadores con ventana de 60 s: usuario+IP (máx. 5) e IP (máx. 20).
+- Al alcanzar un máximo se crea un bloqueo de 15 min sobre esa clave. Mientras dura, toda petición de login de esa clave se rechaza antes de validar la contraseña, con el mensaje genérico `auth.throttle` (sin tiempo restante) y un registro `locked` en `login_logs`.
+- Un login exitoso limpia el contador y el bloqueo de usuario+IP (`PrepareAuthenticatedSession` y, para logins que pasan por 2FA, el listener `ClearLoginThrottle`). El contador de IP nunca se limpia con un éxito.
+- Contadores y bloqueos viven en el store de caché por defecto (`CACHE_STORE=database`).
+- `php artisan buza:unlock {ip|username}`: con una IP quita el bloqueo de IP y los de usuario+IP desde esa IP; con un username quita sus bloqueos en todas las IP. Los pares usuario+IP se obtienen de `login_logs` (fallos/bloqueos de los últimos 16 min), porque la caché no permite listar claves.
+
+**Riesgo: varios dispositivos comparten la IP pública de la sucursal**
+- 20 fallos en un minuto desde una sucursal (sumando todos sus dispositivos y usuarios) bloquean el login de **toda la sucursal** durante 15 minutos, incluidos usuarios que no se equivocaron. Puede provocarlo un error repetido de varias personas o un dispositivo con una contraseña guardada incorrecta reintentando.
+- Mitigaciones: solo cuentan fallos; el éxito limpia el contador usuario+IP; el límite por usuario+IP (5) suele activarse antes que el de IP; `buza:unlock` por SSH para desbloquear de inmediato; la bitácora de accesos permite ver qué usuario/dispositivo provocó el bloqueo.
+- Las sesiones ya abiertas no se ven afectadas: el bloqueo solo impide **nuevos** logins.
+- **Verificar en staging que `request()->ip()` es la IP real del cliente.** Si Hostinger (o un CDN/proxy delante) entrega la IP del proxy, todas las sucursales compartirían una sola IP y el límite de 20 sería global; en ese caso se configura `trustProxies` con los rangos del proxy antes de producción.
+- Si el bloqueo por IP resulta disruptivo en la operación, la alternativa a evaluar es subir el límite por IP o excluir IPs fijas de sucursal (configurable), no eliminarlo.
 
 ## 11. Configuración y entornos
 
@@ -619,26 +635,39 @@ public_html (ambos dominios)  -> ~/apps/buza-<entorno>/current/public
 4. Confirmar que el flujo de §13.2 está activo para producción.
 
 **Cron (hPanel)**
+
+Un solo cron por entorno, con la frecuencia mínima que permita hPanel (cada minuto si está disponible). El `cd` es necesario para que `artisan` resuelva rutas relativas y el `.env` del clon:
 ```
 # Flujo vigente (§13.1)
-* * * * * /usr/bin/php ~/apps/buza-prod/artisan schedule:run >> /dev/null 2>&1
+* * * * * cd ~/apps/buza-prod && php artisan schedule:run >> /dev/null 2>&1
 # Con releases atómicos (§13.2)
-* * * * * /usr/bin/php ~/apps/buza-production/current/artisan schedule:run >> /dev/null 2>&1
+* * * * * cd ~/apps/buza-production/current && php artisan schedule:run >> /dev/null 2>&1
 ```
+Si hPanel no permite cada minuto, las tareas se definen con frecuencias que sean múltiplo del intervalo real (las actuales son diarias o mensuales). Verificar en hPanel que `php` del cron es 8.3 (`php -v` en la misma línea de cron la primera vez); si no, usar la ruta absoluta del binario 8.3.
+
+**Tareas en proceso (obligatorio)**
+
+Hostinger tiene deshabilitados `proc_open`/`exec`. `Schedule::command()` lanza el comando como subproceso (`php artisan …`) y fallaría, igual que `Schedule::exec()`. Toda tarea se registra en proceso:
+```php
+Schedule::call(fn () => Artisan::call('model:prune', ['--model' => [LoginLog::class]]))
+    ->name('prune-login-logs')
+    ->monthly();
+```
+Nunca `Schedule::command()`, `Schedule::exec()`, `runInBackground()` ni llamadas a shell. Una prueba (`tests/Feature/SchedulerTest.php`) falla si se registra una tarea que no sea en proceso.
 
 **Tareas del scheduler (`routes/console.php`)**
 | Tarea | Frecuencia |
 |---|---|
 | Detectar sesiones de caja abiertas de días anteriores y avisar en el dashboard | diaria 03:00 |
-| Purga de `login_logs` / `activity_logs` con más de 12 meses (`cash_session_adjustments` nunca se purga) | mensual |
-| Dump de BD a `storage/app/backups` con rotación (`mysqldump` vía SSH disponible) | diaria |
+| Purga de `login_logs` (implementada, `prune-login-logs`) / `activity_logs` con más de 12 meses (`cash_session_adjustments` nunca se purga) | mensual |
+| Dump de BD a `storage/app/backups` con rotación. **Pendiente de rediseño:** no puede usar `mysqldump` desde el scheduler (requiere `exec`); el respaldo vigente es el previo a cada deploy (§13.1) | diaria |
 | Limpieza de `sessions` y `cache` expirados | diaria |
 
 ## 14. Pruebas
 
 - Pest + `pest-plugin-laravel`. BD de pruebas MariaDB (para validar `CHECK`, columnas generadas y bloqueos); SQLite en memoria solo para pruebas unitarias que no tocan BD.
 - `tests/Unit`: `OrderCalculator`, `DiscountAllocator`, `DiscountLimit`, `PriceResolver`, `TicketDocumentBuilder`, `EscPosTicketRenderer` (bytes esperados, ancho de 32/48 columnas), `LegacyFolioClassifier`, `LegacyToppingMapper`, enums.
-- `tests/Feature`: un archivo por caso de uso (`CompleteSaleTest`, `OpenCashSessionTest`, `RecordCashMovementTest`, `ReopenCashSessionTest` (el cierre anterior queda como fila `reopened` y sobrevive a la purga de bitácora), `AdjustCashSessionTest` (el corte original no cambia), `CaptureManualSaleTest`, `IssueManualFolioBatchTest`, `ImportLegacyTest`, `BranchIsolationTest`, `LoginThrottleTest`, `AdminRequiresTwoFactorTest`, `AdminPasswordResetTest`, …).
+- `tests/Feature`: un archivo por caso de uso (`CompleteSaleTest`, `OpenCashSessionTest`, `RecordCashMovementTest`, `ReopenCashSessionTest` (el cierre anterior queda como fila `reopened` y sobrevive a la purga de bitácora), `AdjustCashSessionTest` (el corte original no cambia), `CaptureManualSaleTest`, `IssueManualFolioBatchTest`, `ImportLegacyTest`, `BranchIsolationTest`, `LoginThrottleTest`, `UnlockLoginCommandTest`, `AdminRequiresTwoFactorTest`, `AdminPasswordResetTest`, …).
 - Pruebas obligatorias de aislamiento: un staff no puede leer ni escribir ventas, cajas ni movimientos de otra sucursal.
 - `ImportLegacyTest` usa un `buza.db` de muestra con folios `undefined`, `NaN` y duplicados.
 - Factories para todos los modelos; estados (`->admin()`, `->staff()`, `->closed()`, `->voided()`, `->manual()`, `->legacy()`).

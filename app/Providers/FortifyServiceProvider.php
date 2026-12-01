@@ -2,15 +2,23 @@
 
 namespace App\Providers;
 
+use App\Actions\Fortify\AuthenticateUser;
+use App\Actions\Fortify\DisableRememberMe;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UpdateUserPassword;
+use App\Services\Auth\LoginRateLimiter;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
-use Illuminate\Support\Str;
+use Laravel\Fortify\Actions\AttemptToAuthenticate;
+use Laravel\Fortify\Actions\CanonicalizeUsername;
+use Laravel\Fortify\Actions\EnsureLoginIsNotThrottled;
+use Laravel\Fortify\Actions\PrepareAuthenticatedSession;
 use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable;
+use Laravel\Fortify\Contracts\RedirectsIfTwoFactorAuthenticatable;
 use Laravel\Fortify\Fortify;
+use Laravel\Fortify\LoginRateLimiter as FortifyLoginRateLimiter;
 
 class FortifyServiceProvider extends ServiceProvider
 {
@@ -19,7 +27,9 @@ class FortifyServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // AUT-02: failure-only counters per username+IP and per IP, 15 min lockout.
+        $this->app->singleton(LoginRateLimiter::class);
+        $this->app->alias(LoginRateLimiter::class, FortifyLoginRateLimiter::class);
     }
 
     /**
@@ -27,19 +37,26 @@ class FortifyServiceProvider extends ServiceProvider
      *
      * Registration and profile updates are disabled (users are created by an admin).
      * Pending for the authentication module (docs/arquitectura.md §10):
-     * 20/min per IP limit and 15 min lockout (AUT-02), admin-only password reset (P-14).
+     * admin-only password reset (P-14).
      */
     public function boot(): void
     {
         Fortify::updateUserPasswordsUsing(UpdateUserPassword::class);
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
         Fortify::redirectUserForTwoFactorAuthenticationUsing(RedirectIfTwoFactorAuthenticatable::class);
+        Fortify::authenticateUsing(fn (Request $request) => app(AuthenticateUser::class)->handle($request));
 
-        RateLimiter::for('login', function (Request $request) {
-            $throttleKey = Str::transliterate(Str::lower($request->input(Fortify::username())).'|'.$request->ip());
+        // Fortify's default login pipeline plus DisableRememberMe.
+        Fortify::authenticateThrough(fn () => [
+            DisableRememberMe::class,
+            EnsureLoginIsNotThrottled::class,
+            CanonicalizeUsername::class,
+            RedirectsIfTwoFactorAuthenticatable::class,
+            AttemptToAuthenticate::class,
+            PrepareAuthenticatedSession::class,
+        ]);
 
-            return Limit::perMinute(5)->by($throttleKey);
-        });
+        Fortify::loginView(fn () => view('auth.login'));
 
         RateLimiter::for('two-factor', function (Request $request) {
             return Limit::perMinute(5)->by($request->session()->get('login.id'));

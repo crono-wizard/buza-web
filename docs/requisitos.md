@@ -47,7 +47,7 @@
 
 ### 3.1 Autenticación y sesión (AUT)
 - **AUT-01** Login por nombre de usuario y contraseña en `gestion.buza.click`.
-- **AUT-02** Rate limiting: máximo 5 intentos por minuto por combinación usuario+IP y 20 por IP; tras superar el límite, bloqueo temporal de 15 minutos con mensaje genérico.
+- **AUT-02** Rate limiting: máximo 5 intentos **fallidos** por minuto por combinación usuario+IP y 20 por IP; al alcanzar el límite, bloqueo temporal de 15 minutos con mensaje genérico. Los logins exitosos no cuentan y limpian el contador usuario+IP (nunca el de IP). El comando `buza:unlock {ip|username}` quita un bloqueo.
 - **AUT-03** 2FA TOTP obligatorio para rol `admin`: un admin sin 2FA confirmado solo puede acceder a la pantalla de configuración de 2FA. Se entregan códigos de recuperación. Para `staff` el 2FA es opcional (lo activa el propio usuario).
 - **AUT-04** Tras autenticar: si el usuario tiene una sola sucursal asignada, entra directo con ella como activa; si tiene varias, elige sucursal; si no tiene ninguna y es staff, se rechaza el acceso con mensaje.
 - **AUT-05** El admin entra por defecto en modo Administración (no requiere sucursal activa). Puede cambiar a modo Venta eligiendo sucursal.
@@ -398,6 +398,12 @@ Decisiones técnicas complementarias (2026-11-29):
 - Aprobados: serie separada para folios manuales (`PAD-M-0001`) referenciando el talonario; tope de descuento solo para staff; todas las ocurrencias de un folio legacy repetido pasan a `LEG-…`.
 - `mike42/escpos-php` se valida contra PHP 8.3 al instalarlo; si no es compatible, se reemplaza por un generador ESC/POS propio en `app/Services/Printing`.
 - Reapertura (complemento de P-11 y P-16): los totales del cierre anterior se guardan como fila inmutable en `cash_session_adjustments` con `reason = 'reopened'`, tabla que no se purga; la bitácora solo registra el evento.
+
+Decisiones técnicas complementarias (2026-11-30, módulo de autenticación):
+- AUT-02: en cada sucursal varios dispositivos comparten IP pública, por lo que solo cuentan los intentos fallidos, el éxito limpia el contador usuario+IP y existe `buza:unlock` para quitar un bloqueo. Riesgo documentado en `docs/arquitectura.md` §10.2.
+- Sin "recordarme": la cookie persistente reautenticaría tras la expiración por inactividad (AUT-06). El servidor ignora el parámetro `remember`.
+- Mensajes en español con `lang/es` escrito a mano (solo las claves usadas), sin dependencia.
+- `login_logs.branch_id` se agrega con el módulo de sucursales.
 
 ## 7. Preguntas abiertas
 
