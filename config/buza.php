@@ -17,4 +17,19 @@ return [
         'gestion' => env('GESTION_DOMAIN', 'gestion.buza.localhost'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Idle timeout (AUT-06)
+    |--------------------------------------------------------------------------
+    |
+    | Minutes without requests before an authenticated session is closed.
+    | SESSION_LIFETIME must be at least the largest of these values.
+    |
+    */
+
+    'idle_timeout' => [
+        'admin' => (int) env('BUZA_IDLE_ADMIN', 30),
+        'staff' => (int) env('BUZA_IDLE_STAFF', 120),
+    ],
+
 ];

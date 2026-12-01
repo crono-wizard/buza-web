@@ -187,13 +187,15 @@ Middleware común a todo el dominio: `NoIndex`, `SecurityHeaders`.
 | GET/POST | `/two-factor-challenge` | `two-factor.login` | `guest`, throttle `two-factor` |
 | GET | `/seguridad/2fa` | `two-factor.setup` | `auth` (obligatoria para admin, opcional para staff) |
 | POST/DELETE | `/user/two-factor-authentication`, `/user/confirmed-two-factor-authentication` | (Fortify) | `auth`, `password.confirm` |
-| GET/PUT | `/contrasena` | `password.change` | `auth` |
+| GET | `/contrasena` | `password.change` | `auth`, `gestion.session` (vista; el formulario envía a `PUT /user/password` de Fortify, `user-password.update`) |
 | GET/POST | `/sucursal` | `branch.select` | `auth`, `2fa`, `password.changed` |
 | POST | `/modo/venta` | `mode.sale` | `auth`, `role:admin` |
 | POST | `/modo/administracion` | `mode.admin` | `auth`, `role:admin` |
 | GET | `/robots.txt` | `gestion.robots` | `Disallow: /` |
 
-Grupo base de la app: `auth`, `2fa` (RequireTwoFactorForAdmins), `password.changed` (EnsurePasswordChanged).
+Grupo base de la app: `auth`, `gestion.session` y `2fa` (RequireTwoFactorForAdmins).
+
+`gestion.session` (grupo definido en `bootstrap/app.php`), en este orden: `EnsureUserIsActive` (AUT-09), `EnforceIdleTimeout` (AUT-06), `EnsurePasswordChanged` (AUT-08). Se aplica también a todas las rutas de Fortify (`fortify.middleware = ['web', 'gestion.session']`), así que un usuario con contraseña temporal no puede usar ni las rutas de 2FA de Fortify; cada middleware no hace nada con invitados. Con `must_change_password` solo se permiten `password.change`, `user-password.update` y `logout`.
 
 **Dispositivo** — grupo base (cualquier rol, sin sucursal requerida)
 
@@ -406,8 +408,8 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 | Login, rate limit, bloqueo | Laravel Fortify con login por `username` (normalizado a minúsculas), sin registro público y solo en el dominio de gestión. `AuthenticateUser` rechaza usuarios inactivos con el mismo mensaje genérico. Sin "recordarme" (`DisableRememberMe` en el pipeline de login). AUT-02 con `App\Services\Auth\LoginRateLimiter`, que reemplaza al limitador de Fortify (ver 10.2). |
 | 2FA | Fortify TOTP + códigos de recuperación. Obligatorio para admin (middleware `RequireTwoFactorForAdmins` redirige a `/seguridad/2fa` si `two_factor_confirmed_at` es nulo); opcional para staff. |
 | Recuperación de contraseña | Fortify `resetPasswords` con broker que solo envía a usuarios admin activos; respuesta idéntica exista o no el usuario. SMTP de Hostinger. **Pendiente (módulo de autenticación, P-14):** en la base la feature está habilitada sin vistas y sin restricción de rol; la restricción a admin se implementa junto con la columna `role`. |
-| Contraseña temporal | `must_change_password` + middleware `EnsurePasswordChanged`. |
-| Sesiones | `SESSION_DRIVER=database`; expiración por `SESSION_LIFETIME` + inactividad por rol en middleware; `session()->regenerate()` en login y al cambiar de modo. Desactivar usuario borra sus filas en `sessions`. |
+| Contraseña temporal | `must_change_password` + middleware `EnsurePasswordChanged`. El cambio (Fortify `UpdateUserPassword`) exige la contraseña actual, mínimo 10 caracteres, confirmación y que sea distinta de la actual; al guardar pone `must_change_password = 0` y redirige al inicio. |
+| Sesiones | `SESSION_DRIVER=database`; expiración por `SESSION_LIFETIME` + inactividad por rol en `EnforceIdleTimeout` (`buza.idle_timeout`, marca `auth.last_activity_at` en la sesión; cada petición autenticada cuenta como actividad; al vencer cierra sesión, invalida y redirige al login con aviso). `SESSION_LIFETIME` debe ser ≥ al mayor tiempo de inactividad. `session()->regenerate()` en login y al cambiar de modo. `DeactivateUser` pone `is_active = 0`, rota `remember_token` y borra sus filas en `sessions`; `EnsureUserIsActive` cierra la sesión en la siguiente petición si aun así quedara una. |
 | Cookies | `SESSION_SECURE_COOKIE=true`, `http_only=true`, `same_site=lax`, `SESSION_DOMAIN=null` (host-only). |
 | HTTPS | Redirección en `.htaccess` + `URL::forceScheme('https')` fuera de local + HSTS. |
 | Cabeceras | Middleware `SecurityHeaders`: HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, CSP (10.1). |
@@ -449,7 +451,10 @@ return [
         'gestion' => env('GESTION_DOMAIN', 'gestion.buza.localhost'),
     ],
     'cash_session' => ['scope' => env('CASH_SESSION_SCOPE', 'per_branch_daily')],
-    'session_idle_minutes' => ['admin' => 30, 'staff' => 120],
+    'idle_timeout' => [
+        'admin' => (int) env('BUZA_IDLE_ADMIN', 30),
+        'staff' => (int) env('BUZA_IDLE_STAFF', 120),
+    ],
     'ticket' => [
         'paper' => [
             58 => ['dots' => 384, 'columns' => 32, 'printable_mm' => 48],
@@ -472,6 +477,8 @@ El ancho efectivo de cada ticket es `branches.ticket_paper_width`.
 | `SITE_DOMAIN` | `buza.localhost` | `dev.buza.click` | `buza.click` |
 | `GESTION_DOMAIN` | `gestion.buza.localhost` | `gestion-dev.buza.click` | `gestion.buza.click` |
 | `SESSION_DRIVER` | database | database | database |
+| `SESSION_LIFETIME` | 120 | 120 | 120 (≥ mayor `BUZA_IDLE_*`) |
+| `BUZA_IDLE_ADMIN` / `BUZA_IDLE_STAFF` | 30 / 120 | 30 / 120 | 30 / 120 |
 | `SESSION_DOMAIN` | `null` (host-only) | `null` (host-only) | `null` (host-only) |
 | `SESSION_SECURE_COOKIE` | false | true | true |
 | `QUEUE_CONNECTION` | sync | sync | sync |
@@ -660,7 +667,7 @@ Nunca `Schedule::command()`, `Schedule::exec()`, `runInBackground()` ni llamadas
 |---|---|
 | Detectar sesiones de caja abiertas de días anteriores y avisar en el dashboard | diaria 03:00 |
 | Purga de `login_logs` (implementada, `prune-login-logs`) / `activity_logs` con más de 12 meses (`cash_session_adjustments` nunca se purga) | mensual |
-| Dump de BD a `storage/app/backups` con rotación. **Pendiente de rediseño:** no puede usar `mysqldump` desde el scheduler (requiere `exec`); el respaldo vigente es el previo a cada deploy (§13.1) | diaria |
+| Dump de BD a `storage/app/backups` con rotación. **Pendiente** (no puede usar `mysqldump` desde el scheduler: requiere `exec`). Por ahora basta el respaldo previo a cada deploy (§13.1) más los respaldos diarios automáticos de Hostinger. | diaria |
 | Limpieza de `sessions` y `cache` expirados | diaria |
 
 ## 14. Pruebas

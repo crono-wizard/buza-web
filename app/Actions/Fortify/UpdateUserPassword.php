@@ -21,15 +21,16 @@ class UpdateUserPassword implements UpdatesUserPasswords
      */
     public function update(User $user, array $input): void
     {
+        // Default error bag: the change password screen is a single form.
         Validator::make($input, [
             'current_password' => ['required', 'string', 'current_password:web'],
-            'password' => $this->passwordRules(),
-        ], [
-            'current_password.current_password' => __('The provided password does not match your current password.'),
-        ])->validateWithBag('updatePassword');
+            'password' => [...$this->passwordRules(), 'different:current_password'],
+        ])->validate();
 
+        // AUT-08: changing the password fulfils the temporary password requirement.
         $user->forceFill([
             'password' => Hash::make($input['password']),
+            'must_change_password' => false,
         ])->save();
     }
 }

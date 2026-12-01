@@ -8,6 +8,7 @@ return [
 
     'confirmed' => 'La confirmación de :attribute no coincide.',
     'current_password' => 'La contraseña es incorrecta.',
+    'different' => 'El campo :attribute debe ser distinto de :other.',
     'email' => 'El campo :attribute debe ser un correo electrónico válido.',
     'max' => [
         'string' => 'El campo :attribute no debe tener más de :max caracteres.',

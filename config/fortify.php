@@ -106,7 +106,9 @@ return [
     |
     */
 
-    'middleware' => ['web'],
+    // gestion.session: active user, idle timeout and required password change
+    // (bootstrap/app.php). Each middleware is a no-op for guests.
+    'middleware' => ['web', 'gestion.session'],
 
     /*
     |--------------------------------------------------------------------------

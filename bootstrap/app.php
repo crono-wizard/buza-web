@@ -2,6 +2,9 @@
 
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\Site\RedirectWwwController;
+use App\Http\Middleware\EnforceIdleTimeout;
+use App\Http\Middleware\EnsurePasswordChanged;
+use App\Http\Middleware\EnsureUserIsActive;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -34,6 +37,15 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         PreventRequestsDuringMaintenance::except('/up');
+
+        // Authenticated session rules of the management app, in this order:
+        // active user (AUT-09), idle timeout (AUT-06), required password change (AUT-08).
+        // Applied to the app routes and to Fortify's routes (config/fortify.php).
+        $middleware->group('gestion.session', [
+            EnsureUserIsActive::class,
+            EnforceIdleTimeout::class,
+            EnsurePasswordChanged::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

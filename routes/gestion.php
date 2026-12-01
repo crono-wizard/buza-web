@@ -12,7 +12,11 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'gestion.session'])->group(function () {
     // Provisional home (auth module); replaced by the POS / admin dashboard.
     Route::view('/', 'gestion.home')->name('gestion.home');
+
+    // Own password change (AUT-07) and required change of a temporary one (AUT-08).
+    // The form submits to Fortify's PUT /user/password (user-password.update).
+    Route::view('/contrasena', 'auth.change-password')->name('password.change');
 });
