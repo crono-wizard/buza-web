@@ -498,11 +498,26 @@ Plan Unlimited con SSH, Composer y Git disponibles. Sin root ni procesos permane
 ~/backups/                   respaldos de BD (700), fuera de cualquier carpeta pública
 ~/.my.cnf                    credenciales de MariaDB para mysqldump (600)
 ~/domains/buza.click/public_html                -> ~/apps/buza-prod/public
-<carpeta del subdominio gestion.buza.click>     -> ~/apps/buza-prod/public
+~/domains/buza.click/public_html/gestion        (raíz de gestion.buza.click; resuelve a ~/apps/buza-prod/public/gestion -> public)
 ~/domains/dev.buza.click/public_html            -> ~/apps/buza-staging/public
 <carpeta del subdominio gestion-dev.buza.click> -> ~/apps/buza-staging/public
 ```
 `public_html` apunta a `public/` de Laravel (symlink). Ambos dominios de cada entorno sirven el mismo `public/`; Laravel distingue por host.
+
+**Enlace simbólico del subdominio de gestión**
+
+Hostinger fija la raíz de un subdominio dentro del `public_html` del dominio padre (`gestion.buza.click` → `~/domains/buza.click/public_html/gestion`) y no permite apuntarla a otra ruta. Como `public_html` ya es un enlace a `~/apps/buza-prod/public`, esa carpeta es en realidad `~/apps/buza-prod/public/gestion`. Para que el subdominio sirva el mismo `public/` se crea en el servidor, una sola vez por clon:
+
+```bash
+cd ~/apps/buza-prod/public
+ln -s ../public gestion        # public/gestion -> public
+ls -l gestion                  # verificación: gestion -> ../public
+```
+
+- `public/gestion` está en `.gitignore`: el enlace existe solo en el servidor y `git pull` no lo toca ni lo borra.
+- El enlace es relativo, así que sigue siendo válido aunque cambie la ruta absoluta del clon.
+- Efecto colateral inofensivo: `buza.click/gestion/...` también llega a `index.php`, pero con host `buza.click`, que solo atiende las rutas del sitio; las rutas de gestión exigen el host `gestion.buza.click`.
+- Con releases atómicos (§13.2) cada release es un directorio nuevo: crear el enlace pasa a ser un paso del deploy, antes de cambiar `current`.
 
 **Guardas (el script se detiene si alguna falla)**
 1. La rama local es `DEPLOY_BRANCH` (`main` por defecto; `develop` para staging).
@@ -577,7 +592,7 @@ public_html (ambos dominios)  -> ~/apps/buza-<entorno>/current/public
 2. CI: `composer install`, `npm ci && npm run build`, `php artisan test` (Pest contra MariaDB de servicio).
 3. Empaquetar artefacto (código + `public/build`, sin `node_modules`, sin `.env`).
 4. Subir por SSH a `releases/<timestamp>`.
-5. En el servidor: enlazar `shared/.env` y `shared/storage`; `composer install --no-dev --optimize-autoloader`; respaldo de BD (mismo procedimiento que §13.1); `php artisan migrate --force`; `php artisan config:cache route:cache view:cache event:cache`; `php artisan storage:link` (primera vez).
+5. En el servidor: enlazar `shared/.env` y `shared/storage`; crear `public/gestion -> ../public` (§13.1); `composer install --no-dev --optimize-autoloader`; respaldo de BD (mismo procedimiento que §13.1); `php artisan migrate --force`; `php artisan config:cache route:cache view:cache event:cache`; `php artisan storage:link` (primera vez).
 6. Cambiar symlink `current` (atómico), verificar `/up` y conservar las últimas 3 releases para rollback.
 
 **Puesta en marcha de producción**
