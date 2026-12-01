@@ -17,3 +17,14 @@ use Tests\TestCase;
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');
+
+/*
+|--------------------------------------------------------------------------
+| Helpers
+|--------------------------------------------------------------------------
+*/
+
+function gestion(string $path): string
+{
+    return 'http://'.config('buza.domains.gestion').$path;
+}

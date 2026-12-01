@@ -304,7 +304,8 @@ Los admin no necesitan filas aquí: en modo Venta pueden elegir cualquier sucurs
 | user_agent | VARCHAR(255) | sí | Truncado. |
 | created_at | DATETIME | no | |
 
-Índices: `INDEX(user_id, created_at)`, `INDEX(created_at)`, `INDEX(ip, created_at)`. Retención 12 meses (purga mensual).
+Índices: `INDEX(user_id, created_at)`, `INDEX(created_at)`, `INDEX(ip, created_at)`. Retención 12 meses (purga mensual) con `model:prune` (`LoginLog` es `MassPrunable`).
+`branch_id` se agrega con su FK en el módulo de sucursales (AUT-04); la tabla se creó en el módulo de autenticación sin esa columna.
 
 #### `activity_logs`
 | Columna | Tipo | Nulo | Notas |

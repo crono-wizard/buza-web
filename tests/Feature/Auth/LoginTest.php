@@ -3,11 +3,6 @@
 use App\Models\User;
 use Illuminate\Support\Facades\RateLimiter;
 
-function gestion(string $path): string
-{
-    return 'http://'.config('buza.domains.gestion').$path;
-}
-
 beforeEach(function () {
     RateLimiter::clear('login');
     $this->user = User::factory()->create([
