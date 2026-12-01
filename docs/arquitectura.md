@@ -499,8 +499,8 @@ Plan Unlimited con SSH, Composer y Git disponibles. Sin root ni procesos permane
 ~/.my.cnf                    credenciales de MariaDB para mysqldump (600)
 ~/domains/buza.click/public_html                -> ~/apps/buza-prod/public
 ~/domains/buza.click/public_html/gestion        (raíz de gestion.buza.click; resuelve a ~/apps/buza-prod/public/gestion -> public)
-~/domains/dev.buza.click/public_html            -> ~/apps/buza-staging/public
-<carpeta del subdominio gestion-dev.buza.click> -> ~/apps/buza-staging/public
+~/domains/buza.click/public_html/dev            (raíz de dev.buza.click; resuelve a ~/apps/buza-prod/public/dev -> ~/apps/buza-staging/public)
+~/domains/buza.click/public_html/gestion-dev    (raíz de gestion-dev.buza.click; resuelve a ~/apps/buza-prod/public/gestion-dev -> ~/apps/buza-staging/public)
 ```
 `public_html` apunta a `public/` de Laravel (symlink). Ambos dominios de cada entorno sirven el mismo `public/`; Laravel distingue por host.
 
@@ -518,6 +518,23 @@ ls -l gestion                  # verificación: gestion -> ../public
 - El enlace es relativo, así que sigue siendo válido aunque cambie la ruta absoluta del clon.
 - Efecto colateral inofensivo: `buza.click/gestion/...` también llega a `index.php`, pero con host `buza.click`, que solo atiende las rutas del sitio; las rutas de gestión exigen el host `gestion.buza.click`.
 - Con releases atómicos (§13.2) cada release es un directorio nuevo: crear el enlace pasa a ser un paso del deploy, antes de cambiar `current`.
+
+**Subdominios de staging (estructura prevista, pendiente de verificar)**
+
+Staging aún no existe en Hostinger. Se asume el mismo comportamiento: `dev.buza.click` y `gestion-dev.buza.click` son subdominios de `buza.click`, así que sus raíces quedarán en `public_html/dev` y `public_html/gestion-dev`, es decir, **dentro de `~/apps/buza-prod/public/`**. Ahí, las carpetas que cree hPanel se reemplazan por enlaces al `public/` del clon de staging:
+
+```bash
+cd ~/apps/buza-prod/public
+rmdir dev gestion-dev          # carpetas vacías creadas por hPanel (no usar rm -rf)
+ln -s ~/apps/buza-staging/public dev
+ln -s ~/apps/buza-staging/public gestion-dev
+ls -l dev gestion-dev          # verificación
+```
+
+- `public/dev` y `public/gestion-dev` están en `.gitignore`, igual que `public/gestion`.
+- Aquí el enlace es absoluto porque apunta fuera del clon de producción.
+- Consecuencia a tener en cuenta: el clon de producción aloja la entrada de staging. `buza.click/dev/...` llega al `index.php` de staging con host `buza.click`, que staging no atiende (sus rutas exigen `dev.buza.click` / `gestion-dev.buza.click`), por lo que responde 404.
+- **Se verificará al crear staging**: carpeta real que asigna hPanel a cada subdominio y que ambas URLs respondan con la app de staging (`/up` en `gestion-dev`).
 
 **Guardas (el script se detiene si alguna falla)**
 1. La rama local es `DEPLOY_BRANCH` (`main` por defecto; `develop` para staging).

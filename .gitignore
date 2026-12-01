@@ -16,6 +16,8 @@
 /node_modules
 /public/build
 /public/gestion
+/public/dev
+/public/gestion-dev
 /public/hot
 /public/storage
 /storage/*.key
