@@ -16,8 +16,16 @@ return [
     'min' => [
         'string' => 'El campo :attribute debe tener al menos :min caracteres.',
     ],
+    'regex' => 'El formato del campo :attribute no es válido.',
     'required' => 'El campo :attribute es obligatorio.',
     'string' => 'El campo :attribute debe ser texto.',
+    'unique' => 'El valor del campo :attribute ya está en uso.',
+
+    'custom' => [
+        'username' => [
+            'regex' => 'El usuario solo puede tener minúsculas, números, punto, guion o guion bajo (de 3 a 50 caracteres).',
+        ],
+    ],
 
     'attributes' => [
         'code' => 'código',
