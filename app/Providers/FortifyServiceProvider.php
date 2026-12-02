@@ -6,6 +6,7 @@ use App\Actions\Fortify\AuthenticateUser;
 use App\Actions\Fortify\DisableRememberMe;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UpdateUserPassword;
+use App\Http\Controllers\Auth\TwoFactorAuthenticationController;
 use App\Http\Responses\PasswordUpdateResponse;
 use App\Services\Auth\LoginRateLimiter;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -20,6 +21,7 @@ use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable;
 use Laravel\Fortify\Contracts\PasswordUpdateResponse as PasswordUpdateResponseContract;
 use Laravel\Fortify\Contracts\RedirectsIfTwoFactorAuthenticatable;
 use Laravel\Fortify\Fortify;
+use Laravel\Fortify\Http\Controllers\TwoFactorAuthenticationController as FortifyTwoFactorAuthenticationController;
 use Laravel\Fortify\LoginRateLimiter as FortifyLoginRateLimiter;
 
 class FortifyServiceProvider extends ServiceProvider
@@ -34,6 +36,9 @@ class FortifyServiceProvider extends ServiceProvider
         $this->app->alias(LoginRateLimiter::class, FortifyLoginRateLimiter::class);
 
         $this->app->singleton(PasswordUpdateResponseContract::class, PasswordUpdateResponse::class);
+
+        // AUT-03: an admin cannot disable their own two-factor authentication.
+        $this->app->bind(FortifyTwoFactorAuthenticationController::class, TwoFactorAuthenticationController::class);
     }
 
     /**
@@ -61,6 +66,8 @@ class FortifyServiceProvider extends ServiceProvider
         ]);
 
         Fortify::loginView(fn () => view('auth.login'));
+        Fortify::twoFactorChallengeView(fn () => view('auth.two-factor-challenge'));
+        Fortify::confirmPasswordView(fn () => view('auth.confirm-password'));
 
         RateLimiter::for('two-factor', function (Request $request) {
             return Limit::perMinute(5)->by($request->session()->get('login.id'));

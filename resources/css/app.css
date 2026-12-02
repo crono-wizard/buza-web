@@ -11,3 +11,8 @@
     /* Brand blue, sampled from the logo background (public/images/logo.jpg). */
     --color-buza-blue: #2b5480;
 }
+
+/* Alpine: hide x-show elements until Alpine initializes. */
+[x-cloak] {
+    display: none !important;
+}

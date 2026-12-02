@@ -185,17 +185,18 @@ Middleware común a todo el dominio: `NoIndex`, `SecurityHeaders`.
 | GET/POST | `/recuperar` | `password.request` / `password.email` | `guest`, throttle; solo envía correo si el usuario es admin |
 | GET/POST | `/restablecer/{token}` | `password.reset` / `password.update` | `guest` |
 | GET/POST | `/two-factor-challenge` | `two-factor.login` | `guest`, throttle `two-factor` |
-| GET | `/seguridad/2fa` | `two-factor.setup` | `auth` (obligatoria para admin, opcional para staff) |
-| POST/DELETE | `/user/two-factor-authentication`, `/user/confirmed-two-factor-authentication` | (Fortify) | `auth`, `password.confirm` |
+| GET | `/seguridad/2fa` | `two-factor.setup` | `auth`, `gestion.session`, `password.confirm` (obligatoria para admin, opcional para staff) |
+| GET/POST | `/user/confirm-password` | `password.confirm` / `password.confirm.store` | `auth` (Fortify; vista propia) |
+| POST/DELETE | `/user/two-factor-authentication`, `/user/confirmed-two-factor-authentication`, `POST /user/two-factor-recovery-codes` | (Fortify) | `auth`, `password.confirm`. `DELETE` (desactivar) exige el gate `disable-own-two-factor`: 403 para admin |
 | GET | `/contrasena` | `password.change` | `auth`, `gestion.session` (vista; el formulario envía a `PUT /user/password` de Fortify, `user-password.update`) |
 | GET/POST | `/sucursal` | `branch.select` | `auth`, `2fa`, `password.changed` |
 | POST | `/modo/venta` | `mode.sale` | `auth`, `role:admin` |
 | POST | `/modo/administracion` | `mode.admin` | `auth`, `role:admin` |
 | GET | `/robots.txt` | `gestion.robots` | `Disallow: /` |
 
-Grupo base de la app: `auth`, `gestion.session` y `2fa` (RequireTwoFactorForAdmins).
+Grupo base de la app: `auth` y `gestion.session` (que incluye el 2FA obligatorio para admin).
 
-`gestion.session` (grupo definido en `bootstrap/app.php`), en este orden: `EnsureUserIsActive` (AUT-09), `EnforceIdleTimeout` (AUT-06), `EnsurePasswordChanged` (AUT-08). Se aplica también a todas las rutas de Fortify (`fortify.middleware = ['web', 'gestion.session']`), así que un usuario con contraseña temporal no puede usar ni las rutas de 2FA de Fortify; cada middleware no hace nada con invitados. Con `must_change_password` solo se permiten `password.change`, `user-password.update` y `logout`.
+`gestion.session` (grupo definido en `bootstrap/app.php`), en este orden: `EnsureUserIsActive` (AUT-09), `EnforceIdleTimeout` (AUT-06), `EnsurePasswordChanged` (AUT-08), `RequireTwoFactorForAdmins` (AUT-03). Se aplica también a todas las rutas de Fortify (`fortify.middleware = ['web', 'gestion.session']`), así que un usuario con contraseña temporal no puede usar ni las rutas de 2FA de Fortify; cada middleware no hace nada con invitados. Con `must_change_password` solo se permiten `password.change`, `user-password.update` y `logout`. Un admin sin 2FA confirmado solo accede a `two-factor.setup`, a las rutas 2FA de Fortify (salvo `two-factor.disable`), a la confirmación de contraseña, a `password.change`/`user-password.update` y a `logout`; todo lo demás redirige a `/seguridad/2fa`.
 
 **Dispositivo** — grupo base (cualquier rol, sin sucursal requerida)
 
@@ -406,7 +407,7 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 | Requisito | Implementación |
 |---|---|
 | Login, rate limit, bloqueo | Laravel Fortify con login por `username` (normalizado a minúsculas), sin registro público y solo en el dominio de gestión. `AuthenticateUser` rechaza usuarios inactivos con el mismo mensaje genérico. Sin "recordarme" (`DisableRememberMe` en el pipeline de login). AUT-02 con `App\Services\Auth\LoginRateLimiter`, que reemplaza al limitador de Fortify (ver 10.2). |
-| 2FA | Fortify TOTP + códigos de recuperación. Obligatorio para admin (middleware `RequireTwoFactorForAdmins` redirige a `/seguridad/2fa` si `two_factor_confirmed_at` es nulo); opcional para staff. |
+| 2FA | Fortify TOTP (con confirmación por código) + 8 códigos de recuperación de un solo uso. Obligatorio para admin (middleware `RequireTwoFactorForAdmins`, último de `gestion.session`, redirige a `/seguridad/2fa` si `two_factor_confirmed_at` es nulo); opcional para staff. `/seguridad/2fa` pide confirmar la contraseña y muestra el QR como data URI (`img-src data:`) y la clave manual; los códigos de recuperación se muestran una sola vez, al confirmar o al regenerar. Un admin no puede desactivar su propio 2FA: el controlador de Fortify se reemplaza en el contenedor por `App\Http\Controllers\Auth\TwoFactorAuthenticationController`, que exige el gate `disable-own-two-factor` (la regla no va en la Action `DisableTwoFactorAuthentication` porque USR-04 la reutiliza para resetear el 2FA de otro usuario). Reto fallido → `two_factor_failed` en `login_logs`. |
 | Recuperación de contraseña | Fortify `resetPasswords` con broker que solo envía a usuarios admin activos; respuesta idéntica exista o no el usuario. SMTP de Hostinger. **Pendiente (módulo de autenticación, P-14):** en la base la feature está habilitada sin vistas y sin restricción de rol; la restricción a admin se implementa junto con la columna `role`. |
 | Contraseña temporal | `must_change_password` + middleware `EnsurePasswordChanged`. El cambio (Fortify `UpdateUserPassword`) exige la contraseña actual, mínimo 10 caracteres, confirmación y que sea distinta de la actual; al guardar pone `must_change_password = 0` y redirige al inicio. |
 | Sesiones | `SESSION_DRIVER=database`; expiración por `SESSION_LIFETIME` + inactividad por rol en `EnforceIdleTimeout` (`buza.idle_timeout`, marca `auth.last_activity_at` en la sesión; cada petición autenticada cuenta como actividad; al vencer cierra sesión, invalida y redirige al login con aviso). `SESSION_LIFETIME` debe ser ≥ al mayor tiempo de inactividad. `session()->regenerate()` en login y al cambiar de modo. `DeactivateUser` pone `is_active = 0`, rota `remember_token` y borra sus filas en `sessions`; `EnsureUserIsActive` cierra la sesión en la siguiente petición si aun así quedara una. |

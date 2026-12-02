@@ -10,7 +10,7 @@
 
             @if (session('status'))
                 <p class="mt-4 rounded-lg bg-sky-50 px-4 py-3 text-sm text-sky-900" role="status">
-                    {{ session('status') }}
+                    {{ __(session('status')) }}
                 </p>
             @endif
 

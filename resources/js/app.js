@@ -1,8 +1,8 @@
 import './bootstrap';
 import Alpine from '@alpinejs/csp';
 
-import healthCheck from './components/healthCheck';
+import twoFactorChallenge from './components/twoFactorChallenge';
 
-Alpine.data('healthCheck', healthCheck);
+Alpine.data('twoFactorChallenge', twoFactorChallenge);
 
 Alpine.start();

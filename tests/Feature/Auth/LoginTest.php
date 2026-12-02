@@ -133,7 +133,7 @@ it('shows name, role and logout on the provisional home page', function () {
 });
 
 it('shows the admin role label on the home page', function () {
-    $this->actingAs(User::factory()->admin()->create())
+    $this->actingAs(User::factory()->admin()->withTwoFactor()->create())
         ->get(gestion('/'))
         ->assertSee('Administrador');
 });

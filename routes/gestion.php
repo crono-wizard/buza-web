@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Auth\TwoFactorSetupController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -19,4 +20,8 @@ Route::middleware(['auth', 'gestion.session'])->group(function () {
     // Own password change (AUT-07) and required change of a temporary one (AUT-08).
     // The form submits to Fortify's PUT /user/password (user-password.update).
     Route::view('/contrasena', 'auth.change-password')->name('password.change');
+
+    Route::get('/seguridad/2fa', TwoFactorSetupController::class)
+        ->middleware('password.confirm')
+        ->name('two-factor.setup');
 });
