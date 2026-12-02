@@ -57,7 +57,7 @@ app/
     ManualSales/     IssueManualFolioBatch, CaptureManualSale
     Settings/        UpdateSiteSettings, UpdateTicketSettings, UpdatePosSettings
     Site/            StoreSlider, UpdateSlider, StoreGalleryImage
-  Console/Commands/  CreateAdmin, ImportLegacy
+  Console/Commands/  CreateAdmin, ResetTwoFactor, UnlockLogin, ImportLegacy
   Data/              Objetos inmutables (readonly): OrderLineInput, OrderInput, CalculatedLine, CalculatedOrder,
                      TicketDocument
   Enums/             Role, AppMode, ToppingMode, PaymentMethod, DiscountType, SaleStatus, PrintType,
@@ -66,7 +66,10 @@ app/
   Listeners/         (vacío al inicio; futuro: DecrementStockOnSaleCompleted, RestoreStockOnSaleVoided)
   Http/
     Controllers/
-      Site/          HomeController, ProductController, BranchController, GalleryController, AboutController, RobotsController
+      RobotsController  robots.txt de ambos dominios
+      Auth/          Pantallas y reemplazos de Fortify: TwoFactorSetupController, TwoFactorAuthenticationController,
+                     PasswordResetLinkController
+      Site/          HomeController, ProductController, BranchController, GalleryController, AboutController
       Gestion/
         Auth/        BranchSelectionController, ModeController, ForcedPasswordChangeController
         Pos/         PosController, SaleController, TicketController, CashSessionController,
@@ -169,12 +172,12 @@ Un solo proyecto, rutas agrupadas por dominio en `bootstrap/app.php`:
 | GET | `/sucursales` | `site.branches.index` | Sucursales con `show_on_website`. |
 | GET | `/sucursales/{branch:slug}` | `site.branches.show` | Dirección, horario, mapa, teléfono, WhatsApp. |
 | GET | `/nosotros` | `site.about` | |
-| GET | `/robots.txt` | `site.robots` | Producción: permite todo + sitemap. Staging: `Disallow: /`. |
+| GET | `/robots.txt` | `site.robots` | `RobotsController@site`. Producción: permite todo (la línea `Sitemap:` se agrega con `site.sitemap`). Fuera de producción: `Disallow: /`. No hay `public/robots.txt` estático: Apache lo serviría en ambos dominios antes de llegar a Laravel. |
 | GET | `/sitemap.xml` | `site.sitemap` | |
 
 ### 4.2 Rutas de gestión (`routes/gestion.php`)
 
-Middleware común a todo el dominio: `NoIndex`, `SecurityHeaders`.
+Middleware global (ambos dominios, incluidos `/up`, errores y 404), registrado con `append` en `bootstrap/app.php`: `SecurityHeaders` y `NoIndex`. `NoIndex` marca siempre la gestión y, fuera de producción, también el sitio.
 
 **Autenticación** (Fortify con vistas Blade propias)
 
@@ -182,9 +185,10 @@ Middleware común a todo el dominio: `NoIndex`, `SecurityHeaders`.
 |---|---|---|---|
 | GET/POST | `/login` | `login` | `guest`; bloqueo AUT-02 en el pipeline de Fortify (§10.2) |
 | POST | `/logout` | `logout` | `auth` |
-| GET/POST | `/recuperar` | `password.request` / `password.email` | `guest`, throttle; solo envía correo si el usuario es admin |
-| GET/POST | `/restablecer/{token}` | `password.reset` / `password.update` | `guest` |
-| GET/POST | `/two-factor-challenge` | `two-factor.login` | `guest`, throttle `two-factor` |
+| GET/POST | `/recuperar` | `password.request` / `password.email` | `guest`; broker `admins` (solo admin activo); respuesta idéntica siempre; límite por IP (5 cada 15 min) en `App\Http\Controllers\Auth\PasswordResetLinkController` y por cuenta (60 s) en el broker |
+| GET | `/restablecer/{token}` | `password.reset` | `guest` |
+| POST | `/restablecer` | `password.update` | `guest` |
+| GET/POST | `/two-factor-challenge` | `two-factor.login` / `two-factor.login.store` | `guest`, throttle `two-factor` (5/min por usuario retado; al pasarlo, vuelve al reto con `auth.throttle`) |
 | GET | `/seguridad/2fa` | `two-factor.setup` | `auth`, `gestion.session`, `password.confirm` (obligatoria para admin, opcional para staff) |
 | GET/POST | `/user/confirm-password` | `password.confirm` / `password.confirm.store` | `auth` (Fortify; vista propia) |
 | POST/DELETE | `/user/two-factor-authentication`, `/user/confirmed-two-factor-authentication`, `POST /user/two-factor-recovery-codes` | (Fortify) | `auth`, `password.confirm`. `DELETE` (desactivar) exige el gate `disable-own-two-factor`: 403 para admin |
@@ -192,7 +196,7 @@ Middleware común a todo el dominio: `NoIndex`, `SecurityHeaders`.
 | GET/POST | `/sucursal` | `branch.select` | `auth`, `2fa`, `password.changed` |
 | POST | `/modo/venta` | `mode.sale` | `auth`, `role:admin` |
 | POST | `/modo/administracion` | `mode.admin` | `auth`, `role:admin` |
-| GET | `/robots.txt` | `gestion.robots` | `Disallow: /` |
+| GET | `/robots.txt` | `gestion.robots` | `RobotsController@gestion`: `Disallow: /` en todo entorno |
 
 Grupo base de la app: `auth` y `gestion.session` (que incluye el 2FA obligatorio para admin).
 
@@ -408,13 +412,15 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 |---|---|
 | Login, rate limit, bloqueo | Laravel Fortify con login por `username` (normalizado a minúsculas), sin registro público y solo en el dominio de gestión. `AuthenticateUser` rechaza usuarios inactivos con el mismo mensaje genérico. Sin "recordarme" (`DisableRememberMe` en el pipeline de login). AUT-02 con `App\Services\Auth\LoginRateLimiter`, que reemplaza al limitador de Fortify (ver 10.2). |
 | 2FA | Fortify TOTP (con confirmación por código) + 8 códigos de recuperación de un solo uso. Obligatorio para admin (middleware `RequireTwoFactorForAdmins`, último de `gestion.session`, redirige a `/seguridad/2fa` si `two_factor_confirmed_at` es nulo); opcional para staff. `/seguridad/2fa` pide confirmar la contraseña y muestra el QR como data URI (`img-src data:`) y la clave manual; los códigos de recuperación se muestran una sola vez, al confirmar o al regenerar. Un admin no puede desactivar su propio 2FA: el controlador de Fortify se reemplaza en el contenedor por `App\Http\Controllers\Auth\TwoFactorAuthenticationController`, que exige el gate `disable-own-two-factor` (la regla no va en la Action `DisableTwoFactorAuthentication` porque USR-04 la reutiliza para resetear el 2FA de otro usuario). Reto fallido → `two_factor_failed` en `login_logs`. |
-| Recuperación de contraseña | Fortify `resetPasswords` con broker que solo envía a usuarios admin activos; respuesta idéntica exista o no el usuario. SMTP de Hostinger. **Pendiente (módulo de autenticación, P-14):** en la base la feature está habilitada sin vistas y sin restricción de rol; la restricción a admin se implementa junto con la columna `role`. |
+| Recuperación de contraseña | Fortify `resetPasswords` con el broker `admins` (`fortify.passwords`), cuyo proveedor `active_admins` (`AppServiceProvider`) solo encuentra usuarios `role = admin` y `is_active = 1`: el staff nunca recibe ni puede usar un token. Las respuestas de éxito y fallo de `/recuperar` son la misma (`PasswordResetLinkRequestedResponse`), el correo se envía con `defer()` tras la respuesta (el tiempo de respuesta no revela si el correo es de un admin) y los estados `passwords.token`/`passwords.user` comparten mensaje. `ResetUserPassword` exige mínimo 10, confirmación y que sea distinta de la actual; pone `must_change_password = 0` y borra las sesiones del usuario. El 2FA se sigue pidiendo después. Correo en español (`lang/es.json`). SMTP de Hostinger. |
 | Contraseña temporal | `must_change_password` + middleware `EnsurePasswordChanged`. El cambio (Fortify `UpdateUserPassword`) exige la contraseña actual, mínimo 10 caracteres, confirmación y que sea distinta de la actual; al guardar pone `must_change_password = 0` y redirige al inicio. |
 | Sesiones | `SESSION_DRIVER=database`; expiración por `SESSION_LIFETIME` + inactividad por rol en `EnforceIdleTimeout` (`buza.idle_timeout`, marca `auth.last_activity_at` en la sesión; cada petición autenticada cuenta como actividad; al vencer cierra sesión, invalida y redirige al login con aviso). `SESSION_LIFETIME` debe ser ≥ al mayor tiempo de inactividad. `session()->regenerate()` en login y al cambiar de modo. `DeactivateUser` pone `is_active = 0`, rota `remember_token` y borra sus filas en `sessions`; `EnsureUserIsActive` cierra la sesión en la siguiente petición si aun así quedara una. |
 | Cookies | `SESSION_SECURE_COOKIE=true`, `http_only=true`, `same_site=lax`, `SESSION_DOMAIN=null` (host-only). |
 | HTTPS | Redirección en `.htaccess` + `URL::forceScheme('https')` fuera de local + HSTS. |
-| Cabeceras | Middleware `SecurityHeaders`: HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, CSP (10.1). |
-| No indexar gestión | Middleware `NoIndex` (`X-Robots-Tag`), meta en layout, `robots.txt` propio. |
+| Cabeceras | Middleware global `SecurityHeaders`: HSTS `max-age=31536000` solo en peticiones HTTPS (sin `includeSubDomains` ni `preload`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, CSP (10.1). |
+| No indexar gestión | Middleware global `NoIndex` (`X-Robots-Tag: noindex, nofollow` en la gestión siempre y en ambos dominios fuera de producción), meta en el layout de gestión, `robots.txt` por ruta. |
+| Recuperación de 2FA | `php artisan buza:reset-2fa {username} [--temp-password]`, solo por consola (SSH): muestra el usuario, pide confirmación (sin interacción no hace nada), quita secreto/códigos/confirmación, rota `remember_token`, borra sus sesiones y registra `two_factor_reset` en `login_logs` (`user_agent = 'consola: buza:reset-2fa'`). Con `--temp-password` asigna una contraseña temporal de 14 caracteres (letras y números) mostrada una vez y `must_change_password = 1`. Un admin vuelve a configurar el 2FA al entrar. La lógica está en `App\Actions\Users\ResetTwoFactor`, que reutilizará USR-04. |
+| Primer admin | `php artisan buza:create-admin {username} [--name=] [--email=]`: nombre y correo por opción o pregunta; la contraseña solo se teclea de forma interactiva (oculta y con confirmación), nunca como argumento. Username: `^[a-z0-9._-]{3,50}$`. Crea admin activo sin contraseña temporal; al entrar debe configurar el 2FA. Los seeders no crean usuarios. |
 | Bitácora de logins | Listeners de eventos de auth (`Login`, `Failed`, `Lockout`, `Logout`, `PasswordReset`) → `LoginLogger`. |
 | Aislamiento por sucursal | `BranchScope` + Policies + revalidación de sucursal en cada request. |
 | Auditoría | `ActivityLogger::log($action, $subject, $properties)` llamado desde Actions. |
@@ -423,7 +429,8 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 - Se usa el paquete npm **`@alpinejs/csp`** en lugar de `alpinejs`. El build estándar evalúa expresiones con `new Function()` y obligaría a `unsafe-eval`; el build CSP no.
 - Consecuencia de diseño: los atributos Alpine en Blade solo referencian **propiedades y métodos** de componentes registrados con `Alpine.data()` en `resources/js/components/*`. Nada de expresiones JS inline (`x-on:click="count++"`, operadores, llamadas con lógica): se escribe `x-on:click="increment"` y la lógica vive en el componente.
 - Los datos iniciales de un componente se pasan por atributos `data-*` o un `<script type="application/json">` leído por el componente (no ejecutable), nunca con `<script>` inline.
-- CSP base de la gestión: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'`. Ajustes previstos: iframe de mapas de Google en el sitio público (`frame-src https://www.google.com`), `connect-src wss://localhost.qz.io:8181` cuando llegue QZ Tray. La URL `intent:base64,…#Intent;scheme=rawbt;…` de RawBT es navegación, no requiere excepción de CSP.
+- CSP base (ambos dominios): `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'`.
+- Excepciones implementadas: en local con `npm run dev` se agrega el origen del servidor de Vite (y `ws:`) y `style-src 'unsafe-inline'` para los estilos que inyecta; la página de depuración de errores 5xx (solo con `APP_DEBUG`) se envía sin CSP. Las vistas de error por defecto de Laravel usan `<style>` inline y se ven sin estilos con la CSP: se reemplazarán por vistas propias en `resources/views/errors`. Ajustes previstos: iframe de mapas de Google en el sitio público (`frame-src https://www.google.com`), `connect-src wss://localhost.qz.io:8181` cuando llegue QZ Tray. La URL `intent:base64,…#Intent;scheme=rawbt;…` de RawBT es navegación, no requiere excepción de CSP.
 - Tailwind genera CSS estático vía Vite: no hay estilos inline que requieran `unsafe-inline` (evitar atributos `style=`; usar clases).
 
 ### 10.2 Bloqueo de login (AUT-02) e IP compartida

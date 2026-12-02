@@ -299,7 +299,7 @@ Los admin no necesitan filas aquí: en modo Venta pueden elegir cualquier sucurs
 | user_id | BIGINT UNSIGNED | sí | FK `users` `ON DELETE SET NULL`. Nulo si el username no existe. |
 | username | VARCHAR(50) | no | Lo que se tecleó. |
 | branch_id | BIGINT UNSIGNED | sí | FK `branches` `ON DELETE SET NULL`. Sucursal elegida (se actualiza al elegirla). |
-| event | VARCHAR(20) | no | `CHECK (event IN ('success','failed','locked','two_factor_failed','logout','password_reset'))`. |
+| event | VARCHAR(20) | no | `CHECK (event IN ('success','failed','locked','two_factor_failed','two_factor_reset','logout','password_reset'))`. `two_factor_reset`: reset del 2FA por consola (`buza:reset-2fa`) o, más adelante, por un admin (USR-04). |
 | ip | VARCHAR(45) | no | IPv4/IPv6. |
 | user_agent | VARCHAR(255) | sí | Truncado. |
 | created_at | DATETIME | no | |
@@ -747,4 +747,4 @@ La tabla `logs` legacy no se migra (su retención de 12 meses la haría casi irr
 - `toppings`: lista legacy sin duplicados; los 7 compartidos asociados a ambas categorías.
 - `branches`: Pádel (`PAD`, serie manual `PAD-M`, papel 58) y Reforma (`REF`, serie manual `REF-M`, papel 58).
 - `settings`: claves de la sección 3.4 con sus defaults.
-- `users`: un admin creado por comando de consola (`php artisan buza:create-admin`) con contraseña y email ingresados interactivamente; **no** hay credenciales por defecto en seeders de producción.
+- `users`: un admin creado por comando de consola (`php artisan buza:create-admin`) con contraseña y email ingresados interactivamente; **no** hay credenciales por defecto en ningún seeder (`DatabaseSeeder` no crea usuarios en ningún entorno).

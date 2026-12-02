@@ -405,6 +405,18 @@ Decisiones técnicas complementarias (2026-11-30, módulo de autenticación):
 - Mensajes en español con `lang/es` escrito a mano (solo las claves usadas), sin dependencia.
 - `login_logs.branch_id` se agrega con el módulo de sucursales.
 
+Decisiones técnicas complementarias (2026-12-01, módulo de autenticación):
+- AUT-03: si un admin pierde el teléfono y los códigos de recuperación, se recupera con `php artisan buza:reset-2fa {username}` por SSH (opción `--temp-password` para además asignar una contraseña temporal). Queda en `login_logs` con el evento `two_factor_reset`. Al entrar debe volver a configurar el 2FA. Se recomienda tener al menos dos admins para que el camino normal sea USR-04.
+- `/seguridad/2fa` pide confirmar la contraseña antes de mostrarse (muestra la clave secreta); los códigos de recuperación se muestran una sola vez.
+
 ## 7. Preguntas abiertas
 
-No hay preguntas abiertas a la fecha (2026-11-29).
+Decisiones provisionales tomadas el 2026-12-01 sin confirmación, aplicadas con la opción más conservadora. Pasan a "Decisiones" al confirmarse.
+
+| # | Tema | Decisión provisional |
+|---|---|---|
+| P-22 | Límite del reto 2FA | 5 intentos por minuto por usuario retado (compartido entre sus sesiones e IPs), no por sesión. Al pasarlo vuelve al reto con el mensaje genérico de bloqueo; no se registra en `login_logs` (los códigos fallidos sí, como `two_factor_failed`). |
+| P-23 | Recuperación de contraseña | Límite de 5 solicitudes por IP cada 15 min, además del de 60 s por cuenta del broker; al pasarlo no se envía nada y la respuesta es la misma. El correo se envía después de responder. La contraseña nueva debe ser distinta de la actual. Restablecerla cierra todas las sesiones del admin y quita `must_change_password`. |
+| P-24 | `buza:create-admin` | La contraseña la teclea quien ejecuta el comando (oculta, con confirmación), como dice `modelo-datos.md` §7, y no es temporal. Username `^[a-z0-9._-]{3,50}$` (la regla definitiva llega con USR-01). `DatabaseSeeder` ya no crea el usuario de prueba de Laravel. |
+| P-25 | Cabeceras | `SecurityHeaders` y `NoIndex` son globales (ambos dominios, también `/up` y errores). El sitio usa la misma CSP que la gestión más `object-src 'none'`. HSTS de 1 año sin `includeSubDomains` ni `preload`. |
+| P-26 | Indexación fuera de producción | Fuera de producción ambos dominios llevan `X-Robots-Tag: noindex` y `robots.txt` con `Disallow: /`. Se eliminó `public/robots.txt` estático. |
