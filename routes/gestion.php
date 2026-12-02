@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Auth\TwoFactorSetupController;
+use App\Http\Controllers\RobotsController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -12,6 +13,8 @@ use Illuminate\Support\Facades\Route;
 | by Fortify on this same domain (config/fortify.php).
 |
 */
+
+Route::get('/robots.txt', [RobotsController::class, 'gestion'])->name('gestion.robots');
 
 Route::middleware(['auth', 'gestion.session'])->group(function () {
     // Provisional home (auth module); replaced by the POS / admin dashboard.

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\RobotsController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -12,3 +13,5 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::view('/', 'site.home')->name('site.home');
+
+Route::get('/robots.txt', [RobotsController::class, 'site'])->name('site.robots');

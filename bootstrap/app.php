@@ -5,7 +5,9 @@ use App\Http\Controllers\Site\RedirectWwwController;
 use App\Http\Middleware\EnforceIdleTimeout;
 use App\Http\Middleware\EnsurePasswordChanged;
 use App\Http\Middleware\EnsureUserIsActive;
+use App\Http\Middleware\NoIndex;
 use App\Http\Middleware\RequireTwoFactorForAdmins;
+use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -38,6 +40,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         PreventRequestsDuringMaintenance::except('/up');
+
+        // Global: every response of both domains, including /up, errors and 404s.
+        $middleware->append([SecurityHeaders::class, NoIndex::class]);
 
         // Authenticated session rules of the management app, in this order:
         // active user (AUT-09), idle timeout (AUT-06), required password change (AUT-08).
