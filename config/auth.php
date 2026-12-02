@@ -67,6 +67,12 @@ return [
             'model' => env('AUTH_MODEL', User::class),
         ],
 
+        // Active admins only (AppServiceProvider): password recovery by email (P-14).
+        'active_admins' => [
+            'driver' => 'active_admins',
+            'model' => env('AUTH_MODEL', User::class),
+        ],
+
         // 'users' => [
         //     'driver' => 'database',
         //     'table' => 'users',
@@ -95,6 +101,14 @@ return [
     'passwords' => [
         'users' => [
             'provider' => 'users',
+            'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
+            'expire' => 60,
+            'throttle' => 60,
+        ],
+
+        // Fortify's broker (config/fortify.php): staff never get or use a reset token.
+        'admins' => [
+            'provider' => 'active_admins',
             'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
             'expire' => 60,
             'throttle' => 60,

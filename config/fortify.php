@@ -28,7 +28,7 @@ return [
     |
     */
 
-    'passwords' => 'users',
+    'passwords' => 'admins',
 
     /*
     |--------------------------------------------------------------------------
@@ -93,6 +93,17 @@ return [
 
     'prefix' => '',
 
+    // Visible URLs in Spanish (docs/arquitectura.md §4.2).
+    // Nested: Fortify reads config('fortify.paths.<route name>').
+    'paths' => [
+        'password' => [
+            'request' => '/recuperar',
+            'email' => '/recuperar',
+            'reset' => '/restablecer/{token}',
+            'update' => '/restablecer',
+        ],
+    ],
+
     'domain' => env('GESTION_DOMAIN', 'gestion.buza.localhost'),
 
     /*
@@ -155,7 +166,7 @@ return [
     'features' => [
         // No registration(): users are created by an admin.
         // No updateProfileInformation(): profile is managed by an admin.
-        Features::resetPasswords(), // Admin-only restriction pending (P-14, auth module).
+        Features::resetPasswords(), // Active admins only: 'admins' broker (P-14).
         Features::updatePasswords(),
         Features::twoFactorAuthentication([
             'confirm' => true,

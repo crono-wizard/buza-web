@@ -310,4 +310,39 @@ describe('challenge', function () {
 
         $this->get(gestion('/two-factor-challenge'))->assertSee('data-recovery="true"', false);
     });
+
+    it('throttles the challenge to 5 attempts per minute with a Spanish message', function () {
+        startChallenge('admin');
+
+        foreach (range(1, 5) as $attempt) {
+            $this->post(gestion('/two-factor-challenge'), ['code' => '000000'])
+                ->assertSessionHasErrors(['code' => 'El código no es válido.']);
+        }
+
+        // Even a valid code is rejected while throttled.
+        $this->post(gestion('/two-factor-challenge'), ['code' => currentOtp()])
+            ->assertRedirect(gestion('/two-factor-challenge'))
+            ->assertSessionHasErrors(['code' => 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.']);
+        $this->assertGuest();
+
+        $this->travel(61)->seconds();
+        $this->post(gestion('/two-factor-challenge'), ['code' => currentOtp()])->assertRedirect('/');
+        $this->assertAuthenticatedAs($this->admin);
+    });
+
+    it('keeps the challenge throttle for the user across new logins', function () {
+        startChallenge('admin');
+        foreach (range(1, 5) as $attempt) {
+            $this->post(gestion('/two-factor-challenge'), ['code' => '000000']);
+        }
+
+        // A fresh password login (new session, other IP) does not reset the counter.
+        $this->flushSession();
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.77']);
+        startChallenge('admin');
+
+        $this->post(gestion('/two-factor-challenge'), ['code' => currentOtp()])
+            ->assertSessionHasErrors(['code' => 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.']);
+        $this->assertGuest();
+    });
 });

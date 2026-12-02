@@ -15,5 +15,11 @@
 
             <x-form.button>Entrar</x-form.button>
         </form>
+
+        <div class="mt-6 text-center">
+            <a href="{{ route('password.request') }}" class="inline-block px-4 py-3 text-base font-medium text-slate-600 underline hover:text-slate-900">
+                ¿Olvidaste tu contraseña?
+            </a>
+        </div>
     </x-auth-card>
 @endsection

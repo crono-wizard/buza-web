@@ -6,7 +6,9 @@ use App\Actions\Fortify\AuthenticateUser;
 use App\Actions\Fortify\DisableRememberMe;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UpdateUserPassword;
+use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\Auth\TwoFactorAuthenticationController;
+use App\Http\Responses\PasswordResetLinkRequestedResponse;
 use App\Http\Responses\PasswordUpdateResponse;
 use App\Services\Auth\LoginRateLimiter;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -18,9 +20,12 @@ use Laravel\Fortify\Actions\CanonicalizeUsername;
 use Laravel\Fortify\Actions\EnsureLoginIsNotThrottled;
 use Laravel\Fortify\Actions\PrepareAuthenticatedSession;
 use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable;
+use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Contracts\PasswordUpdateResponse as PasswordUpdateResponseContract;
 use Laravel\Fortify\Contracts\RedirectsIfTwoFactorAuthenticatable;
+use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Fortify;
+use Laravel\Fortify\Http\Controllers\PasswordResetLinkController as FortifyPasswordResetLinkController;
 use Laravel\Fortify\Http\Controllers\TwoFactorAuthenticationController as FortifyTwoFactorAuthenticationController;
 use Laravel\Fortify\LoginRateLimiter as FortifyLoginRateLimiter;
 
@@ -39,14 +44,18 @@ class FortifyServiceProvider extends ServiceProvider
 
         // AUT-03: an admin cannot disable their own two-factor authentication.
         $this->app->bind(FortifyTwoFactorAuthenticationController::class, TwoFactorAuthenticationController::class);
+
+        // P-14: password recovery answers the same for every email, with a limit per IP.
+        $this->app->singleton(SuccessfulPasswordResetLinkRequestResponse::class, PasswordResetLinkRequestedResponse::class);
+        $this->app->singleton(FailedPasswordResetLinkRequestResponse::class, PasswordResetLinkRequestedResponse::class);
+        $this->app->bind(FortifyPasswordResetLinkController::class, PasswordResetLinkController::class);
     }
 
     /**
      * Bootstrap any application services.
      *
      * Registration and profile updates are disabled (users are created by an admin).
-     * Pending for the authentication module (docs/arquitectura.md §10):
-     * admin-only password reset (P-14).
+     * Password recovery is limited to active admins through the 'admins' broker (P-14).
      */
     public function boot(): void
     {
@@ -68,9 +77,17 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::loginView(fn () => view('auth.login'));
         Fortify::twoFactorChallengeView(fn () => view('auth.two-factor-challenge'));
         Fortify::confirmPasswordView(fn () => view('auth.confirm-password'));
+        Fortify::requestPasswordResetLinkView(fn () => view('auth.forgot-password'));
+        Fortify::resetPasswordView(fn (Request $request) => view('auth.reset-password', ['request' => $request]));
 
+        // 5 challenge attempts per minute per challenged user (shared by all their
+        // sessions and IPs); the IP is a fallback when there is no pending login.
         RateLimiter::for('two-factor', function (Request $request) {
-            return Limit::perMinute(5)->by($request->session()->get('login.id'));
+            return Limit::perMinute(5)
+                ->by('user:'.($request->session()->get('login.id') ?? 'none:'.$request->ip()))
+                ->response(fn (Request $request) => redirect()->route('two-factor.login')->withErrors([
+                    $request->filled('recovery_code') ? 'recovery_code' : 'code' => __('auth.throttle'),
+                ]));
         });
     }
 }

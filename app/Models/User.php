@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\Role;
 use Database\Factories\UserFactory;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -59,6 +60,23 @@ class User extends Authenticatable
             'is_active' => 'boolean',
             'must_change_password' => 'boolean',
         ];
+    }
+
+    /**
+     * P-14: the reset email is sent after the response so the response time
+     * does not reveal whether the email belongs to an admin.
+     *
+     * @param  string  $token
+     */
+    public function sendPasswordResetNotification($token): void
+    {
+        defer(function () use ($token) {
+            try {
+                $this->notify(new ResetPassword($token));
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        });
     }
 
     public function isAdmin(): bool
