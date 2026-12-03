@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Actions\Fortify\PasswordValidationRules;
 use App\Actions\Users\CreateUser;
 use App\Enums\Role;
+use App\Models\User;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -18,9 +19,6 @@ use Illuminate\Validation\Rule;
 class CreateAdmin extends Command
 {
     use PasswordValidationRules;
-
-    /** Lowercase letters, digits, dot, dash and underscore. */
-    public const USERNAME_PATTERN = '/^[a-z0-9._-]{3,50}$/';
 
     protected $signature = 'buza:create-admin
         {username : Nombre de usuario (minúsculas, números, punto, guion o guion bajo)}
@@ -38,7 +36,7 @@ class CreateAdmin extends Command
         ];
 
         $validator = Validator::make($input, [
-            'username' => ['required', 'regex:'.self::USERNAME_PATTERN, Rule::unique('users', 'username')],
+            'username' => ['required', 'regex:'.User::USERNAME_PATTERN, Rule::unique('users', 'username')],
             'name' => ['required', 'string', 'max:100'],
             'email' => ['nullable', 'email', 'max:150', Rule::unique('users', 'email')],
         ]);

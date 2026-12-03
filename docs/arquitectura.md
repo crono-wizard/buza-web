@@ -46,9 +46,10 @@ Sin capa Repository: Eloquent cumple ese rol. Se justificaría solo si una consu
 ```
 app/
   Actions/
-    Auth/            SelectActiveBranch, SwitchToSaleMode, SwitchToAdminMode
+    Auth/            SelectActiveBranch, SwitchToAdminMode (a Venta se entra eligiendo sucursal)
     Branches/        CreateBranch, UpdateBranch
-    Users/           CreateUser, UpdateUser, ResetPassword, SetTemporaryPassword, ResetTwoFactor, DeactivateUser
+    Users/           CreateUser, UpdateUser, ResetPassword, SetTemporaryPassword, ResetTwoFactor, DeactivateUser,
+                     ReactivateUser
     Catalog/         CreateSize, UpdateSize, CreateTopping, UpdateTopping, CreateProduct, UpdateProduct
     Pricing/         UpdateBasePrices, SetBranchOverride, ApplyBasePriceToAllBranches
     CashSessions/    OpenCashSession, CloseCashSession, ReopenCashSession, AdjustCashSession,
@@ -72,24 +73,27 @@ app/
                      TrustedDeviceController
       Site/          HomeController, ProductController, BranchController, GalleryController, AboutController
       Gestion/
-        Auth/        BranchSelectionController, ModeController, ForcedPasswordChangeController
+        Auth/        BranchSelectionController, ModeController
         Pos/         PosController, SaleController, TicketController, CashSessionController,
                      CashMovementController, PrinterSettingsController
         Admin/       DashboardController, ReportController, BranchController, UserController,
+                     UserStatusController, UserPasswordResetController, UserTwoFactorResetController,
                      ProductController, SizeController, ToppingController, PriceController,
                      BranchPriceController, ManualFolioBatchController, ManualSaleController,
                      SliderController, GalleryController, SiteSettingsController, PosSettingsController,
                      LoginLogController, ActivityLogController, CashSessionAdminController
-    Middleware/      EnsureActiveBranch, EnsureMode, RequireTwoFactorForAdmins, EnsurePasswordChanged,
-                     NoIndex, SecurityHeaders
-    Requests/        Por caso de uso (StoreSaleRequest, StoreCashMovementRequest, CaptureManualSaleRequest, …)
+    Middleware/      ResolveBranchContext, EnsureActiveBranch, EnsureMode, EnsureRole, RequireTwoFactorForAdmins,
+                     EnsurePasswordChanged, EnsureUserIsActive, EnforceIdleTimeout, NoIndex, SecurityHeaders
+    Requests/        Por caso de uso (SelectBranchRequest, Admin/BranchRequest, Admin/UserRequest,
+                     StoreSaleRequest, …)
   Models/
     Concerns/        BelongsToBranch (trait: scope + asignación de branch_id)
     Scopes/          BranchScope
   Policies/          TrustedDevicePolicy, SalePolicy, CashSessionPolicy, CashMovementPolicy, BranchPolicy, UserPolicy, …
   Services/
     Auth/            LoginLogger, LoginRateLimiter, TrustedDevices
-    Branches/        BranchContext (sucursal activa + modo; singleton por request)
+    Branches/        BranchContext (sucursal activa; el modo se deriva de ella; scoped por request)
+    Users/           AdminGuard (nunca sin un admin activo)
     Pricing/         PriceResolver, OrderCalculator, DiscountAllocator, DiscountLimit
     Sales/           FolioGenerator, ManualFolioGenerator
     CashSessions/    CashSessionScope (interfaz), PerBranchDailyScope, PerCashierDailyScope,
@@ -101,6 +105,7 @@ app/
     Images/          ImageProcessor
     Audit/           ActivityLogger
   Providers/         AppServiceProvider (bindings: CashSessionScope, BranchContext), FortifyServiceProvider
+  View/Components/   GestionNav (navegación de gestión: sucursal, modo y menú por rol)
 bootstrap/app.php    Registro de rutas por dominio y middleware
 config/buza.php      Dominios, regla de caja, tiempos de inactividad, tamaños de imagen, ticket
 database/
@@ -112,13 +117,12 @@ resources/
     components/      Alpine.data(): posOrder, discountForm, paymentForm, cashMovementForm, …
     printing/        index.js (elige driver), browser-driver.js, rawbt-driver.js, qztray-driver.js (futuro)
   views/
-    layouts/         site.blade.php, gestion.blade.php, ticket.blade.php
+    layouts/         site.blade.php, gestion.blade.php (base), app.blade.php (gestión con navegación), ticket.blade.php
     components/      Componentes Blade reutilizables
     errors/          layout + 403, 404, 419, 429, 500, 503, 4xx, 5xx (layout según dominio, §10)
     site/            home, products, branches, gallery, about
     gestion/
-      auth/          login, forgot-password, reset-password, two-factor-challenge, two-factor-setup,
-                     select-branch, change-password
+      auth/          select-branch (login, 2FA y contraseña viven en views/auth)
       pos/           index, partials/
       cash/          current, history, show, movements
       sales/         index, show
@@ -195,14 +199,13 @@ Middleware global (ambos dominios, incluidos `/up`, errores y 404), registrado c
 | GET/POST | `/user/confirm-password` | `password.confirm` / `password.confirm.store` | `auth` (Fortify; vista propia) |
 | POST/DELETE | `/user/two-factor-authentication`, `/user/confirmed-two-factor-authentication`, `POST /user/two-factor-recovery-codes` | (Fortify) | `auth`, `password.confirm`. `DELETE` (desactivar) exige el gate `disable-own-two-factor`: 403 para admin |
 | GET | `/contrasena` | `password.change` | `auth`, `gestion.session` (vista; el formulario envía a `PUT /user/password` de Fortify, `user-password.update`) |
-| GET/POST | `/sucursal` | `branch.select` | `auth`, `2fa`, `password.changed` |
-| POST | `/modo/venta` | `mode.sale` | `auth`, `role:admin` |
-| POST | `/modo/administracion` | `mode.admin` | `auth`, `role:admin` |
+| GET/POST | `/sucursal` | `branch.select` / `branch.select.store` | `auth`, `gestion.session` (`SelectBranchRequest`; sucursal ajena o inactiva → 403). Staff con varias sucursales; el admin entra aquí a modo Venta. Regenera la sesión |
+| POST | `/modo/administracion` | `mode.admin` | `auth`, `gestion.session`, `role:admin`. Regenera la sesión |
 | GET | `/robots.txt` | `gestion.robots` | `RobotsController@gestion`: `Disallow: /` en todo entorno |
 
 Grupo base de la app: `auth` y `gestion.session` (que incluye el 2FA obligatorio para admin).
 
-`gestion.session` (grupo definido en `bootstrap/app.php`), en este orden: `EnsureUserIsActive` (AUT-09), `EnforceIdleTimeout` (AUT-06), `EnsurePasswordChanged` (AUT-08), `RequireTwoFactorForAdmins` (AUT-03). Se aplica también a todas las rutas de Fortify (`fortify.middleware = ['web', 'gestion.session']`), así que un usuario con contraseña temporal no puede usar ni las rutas de 2FA de Fortify; cada middleware no hace nada con invitados. Con `must_change_password` solo se permiten `password.change`, `user-password.update` y `logout`. Un admin sin 2FA confirmado solo accede a `two-factor.setup`, a las rutas 2FA de Fortify (salvo `two-factor.disable`), a la confirmación de contraseña, a `password.change`/`user-password.update` y a `logout`; todo lo demás redirige a `/seguridad/2fa`.
+`gestion.session` (grupo definido en `bootstrap/app.php`), en este orden: `EnsureUserIsActive` (AUT-09), `EnforceIdleTimeout` (AUT-06), `EnsurePasswordChanged` (AUT-08), `RequireTwoFactorForAdmins` (AUT-03), `ResolveBranchContext` (AUT-04, AUT-05; §5). Se aplica también a todas las rutas de Fortify (`fortify.middleware = ['web', 'gestion.session']`), así que un usuario con contraseña temporal no puede usar ni las rutas de 2FA de Fortify; cada middleware no hace nada con invitados. Con `must_change_password` solo se permiten `password.change`, `user-password.update` y `logout`. Un admin sin 2FA confirmado solo accede a `two-factor.setup`, a las rutas 2FA de Fortify (salvo `two-factor.disable`), a la confirmación de contraseña, a `password.change`/`user-password.update` y a `logout`; todo lo demás redirige a `/seguridad/2fa`.
 
 **Dispositivo** — grupo base (cualquier rol, sin sucursal requerida)
 
@@ -241,8 +244,8 @@ Grupo base de la app: `auth` y `gestion.session` (que incluye el 2FA obligatorio
 | `/admin/ventas`, `POST /admin/ventas/{sale}/anular` | Ventas de todas las sucursales (incluye anular después del cierre). |
 | `/admin/talonarios`, `POST /admin/talonarios`, `GET /admin/talonarios/{batch}/pdf` | Emitir y descargar talonarios. |
 | `/admin/ventas-manuales/capturar` (GET/POST) | Captura de ventas manuales. |
-| `/admin/sucursales` | Resource (sin destroy). |
-| `/admin/usuarios` + `POST {user}/reset-password`, `POST {user}/reset-2fa`, `PATCH {user}/estado` | Usuarios (incluye toggle de movimientos de efectivo). |
+| `/admin/sucursales` (`admin.branches.*`) | Resource sin `show` ni destroy (`/crear`, `/{branch}/editar`); baja lógica con "Activa". |
+| `/admin/usuarios` (`admin.users.*`) + `PATCH {user}/estado`, `POST {user}/restablecer-contrasena`, `POST {user}/quitar-2fa` | Usuarios sin `show` ni destroy (incluye sucursales y permiso de movimientos de efectivo). |
 | `/admin/productos`, `/admin/tamanos`, `/admin/toppings` | Catálogo (sin destroy; desactivar). |
 | `GET/PUT /admin/precios` | Matriz base (tamaño × modalidad, extras). |
 | `GET/PUT /admin/precios/sucursales/{branch}` | Overrides de una sucursal. |
@@ -255,16 +258,23 @@ Grupo base de la app: `auth` y `gestion.session` (que incluye el 2FA obligatorio
 
 ## 5. Contexto de sucursal y modos
 
-`BranchContext` (singleton por request, registrado en `AppServiceProvider`) expone:
-- `branch(): ?Branch` — sucursal activa.
-- `mode(): AppMode` — `Admin` | `Sale`.
-- `set(Branch $branch, AppMode $mode)` / `clear()` / `runFor(Branch $branch, Closure $fn)` (para Actions de administración que operan en una sucursal concreta: captura manual, migración).
+`BranchContext` (`scoped` en `AppServiceProvider`: una instancia por request) expone:
+- `branch(): ?Branch` / `branchId(): ?int` — sucursal activa.
+- `mode(): AppMode` — se **deriva** de la sucursal: con sucursal `Sale`, sin ella `Admin` (solo un admin puede estar sin sucursal).
+- `set(Branch)` / `clear()` (escriben la sesión), `hydrate(?Branch)` (solo memoria, lo usa el middleware) y `runFor(Branch $branch, Closure $fn)` (para Actions de administración que operan en una sucursal concreta: captura manual, migración; restaura en `finally`).
 
-Se persiste en la sesión (`active_branch_id`, `app_mode`) y se hidrata en el middleware `EnsureActiveBranch`, que además **revalida en cada request** que el usuario siga teniendo acceso a esa sucursal y que esté activa.
+En la sesión solo se guarda `active_branch_id`. El middleware `ResolveBranchContext` (último de `gestion.session`) lo hidrata y **revalida en cada request** con `User::canUseBranch()` (existe, está activa y, si es staff, está asignada); si ya no vale, la quita y avisa. Después aplica AUT-04 al staff sin sucursal válida:
+- 0 sucursales activas asignadas → cierra la sesión y vuelve al login con "No tienes una sucursal asignada. Contacta al administrador."
+- 1 → la elige automáticamente (`SelectActiveBranch`).
+- varias → redirige a `/sucursal`; mientras tanto solo puede usar `/sucursal`, `logout`, cambio de contraseña, confirmación de contraseña y rutas de 2FA y dispositivos.
+
+`SelectActiveBranch` escribe además la sucursal en la fila de `login_logs` del login actual (su id queda en la sesión como `login_log_id`).
+
+Middlewares de ruta: `branch.active` (sin sucursal → `/sucursal`), `mode:sale|admin` (modo distinto → `/` con aviso) y `role:admin` (403).
 
 Reglas:
 - **Staff**: modo siempre `Sale`. La sucursal activa debe estar en `branch_user`. Cambiar de sucursal = volver a `/sucursal` (solo si tiene varias).
-- **Admin**: entra en `Admin` sin sucursal. En `Sale` elige cualquier sucursal activa y usa (o abre) la sesión de caja de esa sucursal. Al volver a `Admin` se limpia la sucursal.
+- **Admin**: entra en `Admin` sin sucursal y sin filas en `branch_user`. Pasa a `Sale` eligiendo cualquier sucursal activa en `/sucursal` (no hay `/modo/venta`) y usa (o abre) la sesión de caja de esa sucursal. `POST /modo/administracion` limpia la sucursal.
 - `BranchScope` usa `BranchContext`. Sin sucursal activa: `whereRaw('1 = 0')` (falla cerrado). Los servicios de reportes de administración usan `withoutGlobalScope(BranchScope::class)` de forma explícita y aplican su propio filtro de sucursal.
 - `BelongsToBranch` asigna `branch_id` al crear y lanza excepción si se intenta escribir en una sucursal distinta de la activa.
 
@@ -702,8 +712,8 @@ Nunca `Schedule::command()`, `Schedule::exec()`, `runInBackground()` ni llamadas
 
 - Pest + `pest-plugin-laravel`. BD de pruebas MariaDB (para validar `CHECK`, columnas generadas y bloqueos); SQLite en memoria solo para pruebas unitarias que no tocan BD.
 - `tests/Unit`: `OrderCalculator`, `DiscountAllocator`, `DiscountLimit`, `PriceResolver`, `TicketDocumentBuilder`, `EscPosTicketRenderer` (bytes esperados, ancho de 32/48 columnas), `LegacyFolioClassifier`, `LegacyToppingMapper`, enums.
-- `tests/Feature`: un archivo por caso de uso (`CompleteSaleTest`, `OpenCashSessionTest`, `RecordCashMovementTest`, `ReopenCashSessionTest` (el cierre anterior queda como fila `reopened` y sobrevive a la purga de bitácora), `AdjustCashSessionTest` (el corte original no cambia), `CaptureManualSaleTest`, `IssueManualFolioBatchTest`, `ImportLegacyTest`, `BranchIsolationTest`, `LoginThrottleTest`, `UnlockLoginCommandTest`, `AdminRequiresTwoFactorTest`, `ResetPasswordCommandTest`, `TrustedDeviceTest`, `ErrorPagesTest`, `HttpsTest`, …).
-- Pruebas obligatorias de aislamiento: un staff no puede leer ni escribir ventas, cajas ni movimientos de otra sucursal.
+- `tests/Feature`: un archivo por caso de uso (`BranchContextTest`, `BranchManagementTest`, `BranchSeederTest`, `UserManagementTest`, `NavigationTest`, `CompleteSaleTest`, `OpenCashSessionTest`, `RecordCashMovementTest`, `ReopenCashSessionTest` (el cierre anterior queda como fila `reopened` y sobrevive a la purga de bitácora), `AdjustCashSessionTest` (el corte original no cambia), `CaptureManualSaleTest`, `IssueManualFolioBatchTest`, `ImportLegacyTest`, `BranchIsolationTest`, `LoginThrottleTest`, `UnlockLoginCommandTest`, `AdminRequiresTwoFactorTest`, `ResetPasswordCommandTest`, `TrustedDeviceTest`, `ErrorPagesTest`, `HttpsTest`, …).
+- Pruebas obligatorias de aislamiento: un staff no puede leer ni escribir ventas, cajas ni movimientos de otra sucursal. `BranchIsolationTest` ya cubre la selección (formulario y sesión manipulados) y el `BranchScope`/`BelongsToBranch` mediante el modelo de prueba `tests/Fixtures/BranchScopedRow` (sobre `branch_user`: crear tablas dentro de una prueba rompería la transacción de `RefreshDatabase` en MariaDB). Cada modelo con `BelongsToBranch` agrega sus propios casos.
 - `ImportLegacyTest` usa un `buza.db` de muestra con folios `undefined`, `NaN` y duplicados.
 - Factories para todos los modelos; estados (`->admin()`, `->staff()`, `->closed()`, `->voided()`, `->manual()`, `->legacy()`).
 - Los drivers JS de impresión se prueban manualmente con la Easytime MP210 en PC (USB) y tablet (RawBT) usando la página de prueba, antes de cada release que toque impresión.
