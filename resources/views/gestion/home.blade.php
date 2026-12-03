@@ -27,6 +27,16 @@
                     <span class="block text-lg font-semibold text-slate-900">Usuarios</span>
                     <span class="mt-1 block text-sm text-slate-600">Altas, sucursales, permisos y accesos.</span>
                 </a>
+                <a href="{{ route('admin.prices.edit') }}"
+                    class="rounded-xl border border-slate-200 p-5 hover:border-buza-blue hover:bg-slate-50">
+                    <span class="block text-lg font-semibold text-slate-900">Precios</span>
+                    <span class="mt-1 block text-sm text-slate-600">Precio base, extras y precios propios de cada sucursal.</span>
+                </a>
+                <a href="{{ route('admin.toppings.index') }}"
+                    class="rounded-xl border border-slate-200 p-5 hover:border-buza-blue hover:bg-slate-50">
+                    <span class="block text-lg font-semibold text-slate-900">Catálogo</span>
+                    <span class="mt-1 block text-sm text-slate-600">Productos, tamaños y toppings.</span>
+                </a>
             </div>
         @endif
     </section>

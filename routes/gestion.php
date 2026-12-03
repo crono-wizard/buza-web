@@ -2,7 +2,13 @@
 
 use App\Http\Controllers\Auth\TrustedDeviceController;
 use App\Http\Controllers\Auth\TwoFactorSetupController;
+use App\Http\Controllers\Gestion\Admin\ApplyBasePriceController;
 use App\Http\Controllers\Gestion\Admin\BranchController;
+use App\Http\Controllers\Gestion\Admin\BranchPriceController;
+use App\Http\Controllers\Gestion\Admin\PriceController;
+use App\Http\Controllers\Gestion\Admin\ProductController;
+use App\Http\Controllers\Gestion\Admin\SizeController;
+use App\Http\Controllers\Gestion\Admin\ToppingController;
 use App\Http\Controllers\Gestion\Admin\UserController;
 use App\Http\Controllers\Gestion\Admin\UserPasswordResetController;
 use App\Http\Controllers\Gestion\Admin\UserStatusController;
@@ -72,4 +78,19 @@ Route::middleware(['auth', 'gestion.session', 'role:admin', 'mode:admin'])
         Route::patch('usuarios/{user}/estado', UserStatusController::class)->name('users.status');
         Route::post('usuarios/{user}/restablecer-contrasena', UserPasswordResetController::class)->name('users.reset-password');
         Route::post('usuarios/{user}/quitar-2fa', UserTwoFactorResetController::class)->name('users.reset-two-factor');
+
+        // Catálogo (CAT-01..05): no destroy, items are deactivated.
+        Route::resource('productos', ProductController::class)
+            ->except(['show', 'destroy'])->parameters(['productos' => 'product'])->names('products');
+        Route::resource('tamanos', SizeController::class)
+            ->except(['show', 'destroy'])->parameters(['tamanos' => 'size'])->names('sizes');
+        Route::resource('toppings', ToppingController::class)
+            ->except(['show', 'destroy'])->names('toppings');
+
+        // Precios (PRE-01..05).
+        Route::get('precios', [PriceController::class, 'edit'])->name('prices.edit');
+        Route::put('precios', [PriceController::class, 'update'])->name('prices.update');
+        Route::post('precios/aplicar-base', ApplyBasePriceController::class)->name('prices.apply-base');
+        Route::get('precios/sucursales/{branch}', [BranchPriceController::class, 'edit'])->name('branch-prices.edit');
+        Route::put('precios/sucursales/{branch}', [BranchPriceController::class, 'update'])->name('branch-prices.update');
     });
