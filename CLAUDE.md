@@ -18,6 +18,7 @@ Si una tarea depende de una pregunta abierta `P-xx` sin resolver, se señala y s
 - Laravel 12, PHP 8.3, MariaDB. Desarrollo local con MariaDB LTS estable; el código se limita a funciones de **MariaDB ≥ 10.6**.
 - Blade + Vite + **Tailwind CSS** + **Alpine.js con el build `@alpinejs/csp`**.
 - Hosting compartido Hostinger (SSH, Composer y Git disponibles): sin root, sin procesos permanentes, sin websockets, sin colas persistentes. Scheduler vía cron. Eventos síncronos (`QUEUE_CONNECTION=sync`).
+- Hostinger tiene deshabilitados `proc_open`/`exec`: toda tarea programada corre **en proceso** con `Schedule::call()` + `Artisan::call()`. Nunca `Schedule::command()`, `Schedule::exec()` ni llamadas a shell desde la app.
 - `SESSION_DRIVER=database` (necesario para invalidar sesiones de usuarios desactivados).
 - Dominios: `buza.click` (sitio) y `gestion.buza.click` (gestión); staging `dev.buza.click` y `gestion-dev.buza.click`. Un solo proyecto con rutas por dominio.
 - Entornos: local (WSL) → staging → producción. **Nunca se publica de local a producción.**
@@ -63,7 +64,7 @@ Orden obligatorio, una funcionalidad a la vez:
 
 ## Seguridad
 - Desde el inicio, no "después": autorización en servidor (Policies/Gates), CSRF, validación con FormRequest, escape en Blade (`{{ }}`; `{!! !!}` prohibido salvo justificación).
-- Rate limiting y bloqueo en login, 2FA obligatorio para admin (opcional para staff), recuperación por correo solo para admin, sesiones con expiración, HTTPS forzado, cookies `Secure`/`HttpOnly`, CSP estricta, bitácora de logins.
+- Rate limiting y bloqueo en login, 2FA obligatorio para admin (opcional para staff), sin recuperación por correo (la contraseña la restablece un admin o buza:reset-password), sesiones con expiración, HTTPS forzado, cookies `Secure`/`HttpOnly`, CSP estricta, bitácora de logins.
 - `gestion.buza.click` siempre `noindex` y bloqueado en `robots.txt`. El sitio público nunca enlaza a la gestión.
 - Optimización solo después de que funcione y esté probado.
 

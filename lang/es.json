@@ -1,0 +1,9 @@
+{
+    "The provided password was incorrect.": "La contraseña es incorrecta.",
+    "The provided two factor authentication code was invalid.": "El código no es válido.",
+    "The provided two factor recovery code was invalid.": "El código de recuperación no es válido.",
+    "two-factor-authentication-enabled": "Escanea el código QR y escribe el código de la aplicación para terminar.",
+    "two-factor-authentication-confirmed": "La verificación en dos pasos está activa.",
+    "two-factor-authentication-disabled": "La verificación en dos pasos se desactivó.",
+    "recovery-codes-generated": "Se generaron códigos de recuperación nuevos. Los anteriores ya no sirven."
+}
