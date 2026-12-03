@@ -28,6 +28,7 @@ return [
     |
     */
 
+    // Unused: password recovery by email is disabled (P-14). Laravel's default broker.
     'passwords' => 'users',
 
     /*
@@ -75,6 +76,11 @@ return [
 
     'home' => '/',
 
+    // Go straight to the login screen after logging out.
+    'redirects' => [
+        'logout' => '/login',
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Fortify Routes Prefix / Subdomain
@@ -101,7 +107,9 @@ return [
     |
     */
 
-    'middleware' => ['web'],
+    // gestion.session: active user, idle timeout and required password change
+    // (bootstrap/app.php). Each middleware is a no-op for guests.
+    'middleware' => ['web', 'gestion.session'],
 
     /*
     |--------------------------------------------------------------------------
@@ -114,8 +122,10 @@ return [
     |
     */
 
+    // login => null: Fortify then runs EnsureLoginIsNotThrottled in the pipeline
+    // with App\Services\Auth\LoginRateLimiter (AUT-02).
     'limiters' => [
-        'login' => 'login',
+        'login' => null,
         'two-factor' => 'two-factor',
     ],
 
@@ -130,7 +140,7 @@ return [
     |
     */
 
-    'views' => false,
+    'views' => true,
 
     /*
     |--------------------------------------------------------------------------
@@ -146,7 +156,8 @@ return [
     'features' => [
         // No registration(): users are created by an admin.
         // No updateProfileInformation(): profile is managed by an admin.
-        Features::resetPasswords(), // Admin-only restriction pending (P-14, auth module).
+        // No resetPasswords(): no recovery by email (P-14, 2026-12-02); a forgotten
+        // password is reset by an admin or with buza:reset-password.
         Features::updatePasswords(),
         Features::twoFactorAuthentication([
             'confirm' => true,

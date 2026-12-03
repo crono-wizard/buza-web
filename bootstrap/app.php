@@ -2,6 +2,12 @@
 
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\Site\RedirectWwwController;
+use App\Http\Middleware\EnforceIdleTimeout;
+use App\Http\Middleware\EnsurePasswordChanged;
+use App\Http\Middleware\EnsureUserIsActive;
+use App\Http\Middleware\NoIndex;
+use App\Http\Middleware\RequireTwoFactorForAdmins;
+use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -34,6 +40,24 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         PreventRequestsDuringMaintenance::except('/up');
+
+        // Trusted proxies: none (Laravel's default). Trusting '*' would let any
+        // client fake X-Forwarded-For and dodge the per-IP login lock (AUT-02).
+        // If staging shows a proxy/CDN in front, trust only its ranges here:
+        // $middleware->trustProxies(at: [...]). See docs/arquitectura.md §10.3.
+
+        // Global: every response of both domains, including /up, errors and 404s.
+        $middleware->append([SecurityHeaders::class, NoIndex::class]);
+
+        // Authenticated session rules of the management app, in this order:
+        // active user (AUT-09), idle timeout (AUT-06), required password change (AUT-08).
+        // Applied to the app routes and to Fortify's routes (config/fortify.php).
+        $middleware->group('gestion.session', [
+            EnsureUserIsActive::class,
+            EnforceIdleTimeout::class,
+            EnsurePasswordChanged::class,
+            RequireTwoFactorForAdmins::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

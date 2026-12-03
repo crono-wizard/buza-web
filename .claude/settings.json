@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git add:*)", "Bash(git rm:*)", "Bash(git commit:*)", "Bash(git push:*)",
+      "Bash(git merge:*)", "Bash(git rebase:*)", "Bash(git checkout:*)", "Bash(git switch:*)",
+      "Bash(git reset:*)", "Bash(git restore:*)", "Bash(git stash:*)", "Bash(git branch:*)"
+    ]
+  }
+}
