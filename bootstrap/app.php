@@ -41,6 +41,11 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         PreventRequestsDuringMaintenance::except('/up');
 
+        // Trusted proxies: none (Laravel's default). Trusting '*' would let any
+        // client fake X-Forwarded-For and dodge the per-IP login lock (AUT-02).
+        // If staging shows a proxy/CDN in front, trust only its ranges here:
+        // $middleware->trustProxies(at: [...]). See docs/arquitectura.md §10.3.
+
         // Global: every response of both domains, including /up, errors and 404s.
         $middleware->append([SecurityHeaders::class, NoIndex::class]);
 

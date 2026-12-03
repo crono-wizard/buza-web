@@ -10,11 +10,6 @@ use Illuminate\Support\Facades\Route;
 const EXPECTED_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
     ."connect-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'";
 
-function siteAddress(string $path = '/'): string
-{
-    return 'http://'.config('buza.domains.site').$path;
-}
-
 it('sends the security headers and the strict CSP', function (string $url) {
     $this->get($url)
         ->assertHeader('Content-Security-Policy', EXPECTED_CSP)
@@ -96,9 +91,7 @@ it('has no inline scripts or style attributes in the rendered pages', function (
     ];
 
     foreach ($pages as $html) {
-        expect($html)->not->toMatch('/<script(?![^>]*\bsrc=)(?![^>]*type="application\/json")[^>]*>/i')
-            ->not->toMatch('/\sstyle=/i')
-            ->not->toMatch('/\son[a-z]+=/i');
+        expectNoInlineCode($html);
     }
 });
 
