@@ -28,7 +28,8 @@ return [
     |
     */
 
-    'passwords' => 'admins',
+    // Unused: password recovery by email is disabled (P-14). Laravel's default broker.
+    'passwords' => 'users',
 
     /*
     |--------------------------------------------------------------------------
@@ -93,17 +94,6 @@ return [
 
     'prefix' => '',
 
-    // Visible URLs in Spanish (docs/arquitectura.md §4.2).
-    // Nested: Fortify reads config('fortify.paths.<route name>').
-    'paths' => [
-        'password' => [
-            'request' => '/recuperar',
-            'email' => '/recuperar',
-            'reset' => '/restablecer/{token}',
-            'update' => '/restablecer',
-        ],
-    ],
-
     'domain' => env('GESTION_DOMAIN', 'gestion.buza.localhost'),
 
     /*
@@ -166,7 +156,8 @@ return [
     'features' => [
         // No registration(): users are created by an admin.
         // No updateProfileInformation(): profile is managed by an admin.
-        Features::resetPasswords(), // Active admins only: 'admins' broker (P-14).
+        // No resetPasswords(): no recovery by email (P-14, 2026-12-02); a forgotten
+        // password is reset by an admin or with buza:reset-password.
         Features::updatePasswords(),
         Features::twoFactorAuthentication([
             'confirm' => true,

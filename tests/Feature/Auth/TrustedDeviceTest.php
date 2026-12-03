@@ -2,6 +2,7 @@
 
 use App\Actions\Users\DeactivateUser;
 use App\Actions\Users\SetTemporaryPassword;
+use App\Console\Commands\ResetPassword as ResetPasswordCommand;
 use App\Enums\LoginEvent;
 use App\Models\LoginLog;
 use App\Models\TrustedDevice;
@@ -10,8 +11,6 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 
 /*
@@ -244,18 +243,10 @@ describe('revocation', function () {
         ])->assertSessionHasNoErrors();
     });
 
-    it('revokes all devices on a password reset by email', function () {
-        Notification::fake();
-        $admin = User::factory()->admin()->withTwoFactor()->create(['email' => 'duena@example.com']);
-        $this->user = $admin;
-        $this->token = trustedToken($admin);
-
-        $this->post(gestion('/restablecer'), [
-            'token' => Password::broker('admins')->createToken($admin),
-            'email' => 'duena@example.com',
-            'password' => 'nueva-contrasena',
-            'password_confirmation' => 'nueva-contrasena',
-        ])->assertSessionHasNoErrors();
+    it('revokes all devices on buza:reset-password', function () {
+        $this->artisan('buza:reset-password', ['username' => 'cajera'])
+            ->expectsConfirmation(ResetPasswordCommand::QUESTION, 'yes')
+            ->assertSuccessful();
     });
 
     it('revokes all devices on a temporary password', function () {

@@ -48,7 +48,7 @@ app/
   Actions/
     Auth/            SelectActiveBranch, SwitchToSaleMode, SwitchToAdminMode
     Branches/        CreateBranch, UpdateBranch
-    Users/           CreateUser, UpdateUser, ResetUserPassword, ResetUserTwoFactor, ToggleUserActive
+    Users/           CreateUser, UpdateUser, ResetPassword, SetTemporaryPassword, ResetTwoFactor, DeactivateUser
     Catalog/         CreateSize, UpdateSize, CreateTopping, UpdateTopping, CreateProduct, UpdateProduct
     Pricing/         UpdateBasePrices, SetBranchOverride, ApplyBasePriceToAllBranches
     CashSessions/    OpenCashSession, CloseCashSession, ReopenCashSession, AdjustCashSession,
@@ -57,7 +57,7 @@ app/
     ManualSales/     IssueManualFolioBatch, CaptureManualSale
     Settings/        UpdateSiteSettings, UpdateTicketSettings, UpdatePosSettings
     Site/            StoreSlider, UpdateSlider, StoreGalleryImage
-  Console/Commands/  CreateAdmin, ResetTwoFactor, UnlockLogin, ImportLegacy
+  Console/Commands/  CreateAdmin, ResetPassword, ResetTwoFactor, UnlockLogin, ImportLegacy
   Data/              Objetos inmutables (readonly): OrderLineInput, OrderInput, CalculatedLine, CalculatedOrder,
                      TicketDocument
   Enums/             Role, AppMode, ToppingMode, PaymentMethod, DiscountType, SaleStatus, PrintType,
@@ -69,7 +69,7 @@ app/
     Controllers/
       RobotsController  robots.txt de ambos dominios
       Auth/          Pantallas y reemplazos de Fortify: TwoFactorSetupController, TwoFactorAuthenticationController,
-                     PasswordResetLinkController, TrustedDeviceController
+                     TrustedDeviceController
       Site/          HomeController, ProductController, BranchController, GalleryController, AboutController
       Gestion/
         Auth/        BranchSelectionController, ModeController, ForcedPasswordChangeController
@@ -188,9 +188,6 @@ Middleware global (ambos dominios, incluidos `/up`, errores y 404), registrado c
 |---|---|---|---|
 | GET/POST | `/login` | `login` | `guest`; bloqueo AUT-02 en el pipeline de Fortify (§10.2) |
 | POST | `/logout` | `logout` | `auth` |
-| GET/POST | `/recuperar` | `password.request` / `password.email` | `guest`; broker `admins` (solo admin activo); respuesta idéntica siempre; límite por IP (5 cada 15 min) en `App\Http\Controllers\Auth\PasswordResetLinkController` y por cuenta (60 s) en el broker |
-| GET | `/restablecer/{token}` | `password.reset` | `guest` |
-| POST | `/restablecer` | `password.update` | `guest` |
 | GET/POST | `/two-factor-challenge` | `two-factor.login` / `two-factor.login.store` | `guest`, throttle `two-factor` (5/min por usuario retado; al pasarlo, vuelve al reto con `auth.throttle`). Casilla `remember_device` "Confiar en este dispositivo 30 días" (§10, P-29) |
 | GET | `/seguridad/2fa` | `two-factor.setup` | `auth`, `gestion.session`, `password.confirm` (obligatoria para admin, opcional para staff). Incluye la lista de dispositivos de confianza |
 | DELETE | `/seguridad/dispositivos/{trustedDevice}` | `trusted-devices.destroy` | `auth`, `gestion.session`, `password.confirm`, `can:delete,trustedDevice` (`TrustedDevicePolicy`: solo los propios; ajeno → 403) |
@@ -278,7 +275,8 @@ Dos roles en `users.role` (enum `Role`) más un permiso puntual por usuario (`ca
 | Capacidad | Staff | Admin (modo Venta) | Admin (modo Administración) |
 |---|---|---|---|
 | Iniciar sesión | sí (2FA opcional) | sí (2FA obligatorio) | sí (2FA obligatorio) |
-| Recuperar contraseña por correo | no (la resetea el admin) | sí | sí |
+| Recuperar contraseña por correo | no (no existe, P-14) | no | no |
+| Restablecer la contraseña de otro usuario | no | no | sí (módulo de usuarios; sin otro admin: `buza:reset-password` por SSH) |
 | Elegir sucursal | solo asignadas | cualquier activa | — |
 | Configurar driver de impresión del dispositivo | sí | sí | sí |
 | Vender en sucursal activa | sí | sí | no |
@@ -417,8 +415,8 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 |---|---|
 | Login, rate limit, bloqueo | Laravel Fortify con login por `username` (normalizado a minúsculas), sin registro público y solo en el dominio de gestión. `AuthenticateUser` rechaza usuarios inactivos con el mismo mensaje genérico. Sin "recordarme" (`DisableRememberMe` en el pipeline de login). AUT-02 con `App\Services\Auth\LoginRateLimiter`, que reemplaza al limitador de Fortify (ver 10.2). |
 | 2FA | Fortify TOTP (con confirmación por código) + 8 códigos de recuperación de un solo uso. Obligatorio para admin (middleware `RequireTwoFactorForAdmins`, último de `gestion.session`, redirige a `/seguridad/2fa` si `two_factor_confirmed_at` es nulo); opcional para staff. `/seguridad/2fa` pide confirmar la contraseña y muestra el QR como data URI (`img-src data:`) y la clave manual; los códigos de recuperación se muestran una sola vez, al confirmar o al regenerar. Un admin no puede desactivar su propio 2FA: el controlador de Fortify se reemplaza en el contenedor por `App\Http\Controllers\Auth\TwoFactorAuthenticationController`, que exige el gate `disable-own-two-factor` (la regla no va en la Action `DisableTwoFactorAuthentication` porque USR-04 la reutiliza para resetear el 2FA de otro usuario). Reto fallido → `two_factor_failed` en `login_logs`. |
-| Dispositivos de confianza (P-29, provisional) | Casilla "Confiar en este dispositivo 30 días" en el reto. Con un código válido (TOTP o de recuperación), `App\Http\Responses\TwoFactorLoginResponse` (ligada al contrato de Fortify) llama a `App\Services\Auth\TrustedDevices::trust()`: token aleatorio de 64 caracteres; en `trusted_devices` solo su SHA-256; en el navegador la cookie `buza_trusted_device` (cifrada y autenticada por `EncryptCookies`, `HttpOnly`, `SameSite=Lax`, `Secure` si `SESSION_SECURE_COOKIE` o producción, host-only → solo el dominio de gestión, 30 días). Una cookie por navegador: confiar de nuevo (cualquier usuario) reemplaza y borra el token anterior. En el login, `App\Actions\Fortify\RedirectIfTwoFactorAuthenticatableUnlessTrusted` (en lugar del paso de Fortify) valida siempre la contraseña; si el usuario tiene 2FA confirmado y la cookie corresponde a un dispositivo **suyo** y vigente, omite el reto; al terminar el login marca `last_used_at` y registra `trusted_device_used` (además de `success`). Vencimiento fijo (no se renueva con el uso); UA e IP solo se muestran, no se validan. Revocación de todos los del usuario (`TrustedDevices::revokeAll`) en `UpdateUserPassword`, `ResetUserPassword`, `SetTemporaryPassword`, `ResetTwoFactor` (`buza:reset-2fa`), `DeactivateUser` y el listener `RevokeTrustedDevicesOnTwoFactorDisabled` (evento `TwoFactorAuthenticationDisabled`). En `/seguridad/2fa`: lista (navegador, IP, último uso, vencimiento, "Este dispositivo"), "Revocar" por fila y "Revocar todos"; revocar el actual borra la cookie. Purga diaria de vencidos (`prune-trusted-devices`, `model:prune` en proceso). |
-| Recuperación de contraseña | Fortify `resetPasswords` con el broker `admins` (`fortify.passwords`), cuyo proveedor `active_admins` (`AppServiceProvider`) solo encuentra usuarios `role = admin` y `is_active = 1`: el staff nunca recibe ni puede usar un token. Las respuestas de éxito y fallo de `/recuperar` son la misma (`PasswordResetLinkRequestedResponse`), el correo se envía con `defer()` tras la respuesta (el tiempo de respuesta no revela si el correo es de un admin) y los estados `passwords.token`/`passwords.user` comparten mensaje. `ResetUserPassword` exige mínimo 10, confirmación y que sea distinta de la actual; pone `must_change_password = 0` y borra las sesiones del usuario. El 2FA se sigue pidiendo después. Correo en español (`lang/es.json`). SMTP de Hostinger. |
+| Dispositivos de confianza (P-29, provisional) | Casilla "Confiar en este dispositivo 30 días" en el reto. Con un código válido (TOTP o de recuperación), `App\Http\Responses\TwoFactorLoginResponse` (ligada al contrato de Fortify) llama a `App\Services\Auth\TrustedDevices::trust()`: token aleatorio de 64 caracteres; en `trusted_devices` solo su SHA-256; en el navegador la cookie `buza_trusted_device` (cifrada y autenticada por `EncryptCookies`, `HttpOnly`, `SameSite=Lax`, `Secure` si `SESSION_SECURE_COOKIE` o producción, host-only → solo el dominio de gestión, 30 días). Una cookie por navegador: confiar de nuevo (cualquier usuario) reemplaza y borra el token anterior. En el login, `App\Actions\Fortify\RedirectIfTwoFactorAuthenticatableUnlessTrusted` (en lugar del paso de Fortify) valida siempre la contraseña; si el usuario tiene 2FA confirmado y la cookie corresponde a un dispositivo **suyo** y vigente, omite el reto; al terminar el login marca `last_used_at` y registra `trusted_device_used` (además de `success`). Vencimiento fijo (no se renueva con el uso); UA e IP solo se muestran, no se validan. Revocación de todos los del usuario (`TrustedDevices::revokeAll`) en `UpdateUserPassword`, `SetTemporaryPassword` (también vía `ResetPassword` / `buza:reset-password`), `ResetTwoFactor` (`buza:reset-2fa`), `DeactivateUser` y el listener `RevokeTrustedDevicesOnTwoFactorDisabled` (evento `TwoFactorAuthenticationDisabled`). En `/seguridad/2fa`: lista (navegador, IP, último uso, vencimiento, "Este dispositivo"), "Revocar" por fila y "Revocar todos"; revocar el actual borra la cookie. Purga diaria de vencidos (`prune-trusted-devices`, `model:prune` en proceso). |
+| Recuperación de contraseña | **No hay recuperación por correo** (P-14, 2026-12-02): sin `Features::resetPasswords()`, sin rutas `/recuperar` ni `/restablecer`, sin broker propio (`fortify.passwords` queda en el `users` por defecto, sin uso). El login dice "Si olvidaste tu contraseña, pide al administrador que la restablezca." Un admin la restablece con contraseña temporal (AUT-08, módulo de usuarios). Último recurso por SSH: `php artisan buza:reset-password {username}` → muestra el usuario, pide confirmación (sin interacción no hace nada) y llama a `App\Actions\Users\ResetPassword`: `SetTemporaryPassword` (14 caracteres, letras y números, `must_change_password = 1`, revoca dispositivos de confianza), rota `remember_token`, borra sus sesiones y registra `password_reset` en `login_logs` (`user_agent = 'consola: buza:reset-password'`). No toca el 2FA (si también se perdió el teléfono: `buza:reset-2fa`). La contraseña temporal se muestra una sola vez. Se recomienda tener al menos dos admins. `MAIL_MAILER=log` en todos los entornos. |
 | Contraseña temporal | `must_change_password` + middleware `EnsurePasswordChanged`. El cambio (Fortify `UpdateUserPassword`) exige la contraseña actual, mínimo 10 caracteres, confirmación y que sea distinta de la actual; al guardar pone `must_change_password = 0` y redirige al inicio. |
 | Sesiones | `SESSION_DRIVER=database`; expiración por `SESSION_LIFETIME` + inactividad por rol en `EnforceIdleTimeout` (`buza.idle_timeout`, marca `auth.last_activity_at` en la sesión; cada petición autenticada cuenta como actividad; al vencer cierra sesión, invalida y redirige al login con aviso). `SESSION_LIFETIME` debe ser ≥ al mayor tiempo de inactividad. `session()->regenerate()` en login y al cambiar de modo. `DeactivateUser` pone `is_active = 0`, rota `remember_token` y borra sus filas en `sessions`; `EnsureUserIsActive` cierra la sesión en la siguiente petición si aun así quedara una. |
 | Cookies | `SESSION_SECURE_COOKIE=true`, `http_only=true`, `same_site=lax`, `SESSION_DOMAIN=null` (host-only). |
@@ -427,7 +425,7 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 | No indexar gestión | Middleware global `NoIndex` (`X-Robots-Tag: noindex, nofollow` en la gestión siempre y en ambos dominios fuera de producción), meta en el layout de gestión, `robots.txt` por ruta. |
 | Recuperación de 2FA | `php artisan buza:reset-2fa {username} [--temp-password]`, solo por consola (SSH): muestra el usuario, pide confirmación (sin interacción no hace nada), quita secreto/códigos/confirmación, rota `remember_token`, borra sus sesiones y registra `two_factor_reset` en `login_logs` (`user_agent = 'consola: buza:reset-2fa'`). Con `--temp-password` asigna una contraseña temporal de 14 caracteres (letras y números) mostrada una vez y `must_change_password = 1`. Un admin vuelve a configurar el 2FA al entrar. La lógica está en `App\Actions\Users\ResetTwoFactor`, que reutilizará USR-04. |
 | Primer admin | `php artisan buza:create-admin {username} [--name=] [--email=]`: nombre y correo por opción o pregunta; la contraseña solo se teclea de forma interactiva (oculta y con confirmación), nunca como argumento. Username: `^[a-z0-9._-]{3,50}$`. Crea admin activo sin contraseña temporal; al entrar debe configurar el 2FA. Los seeders no crean usuarios. |
-| Bitácora de logins | Listeners de eventos de auth (`Login`, `Failed`, `Lockout`, `Logout`, `PasswordReset`) → `LoginLogger`. `two_factor_reset` lo registra `ResetTwoFactor`; `trusted_device_used`, el paso de login que omite el reto con un dispositivo de confianza. |
+| Bitácora de logins | Listeners de eventos de auth (`Login`, `Failed`, `Lockout`, `Logout`, `PasswordReset`) → `LoginLogger`. `two_factor_reset` lo registra `ResetTwoFactor`; `password_reset`, `ResetPassword` (el listener de `PasswordReset` se conserva, pero ya nada dispara ese evento); `trusted_device_used`, el paso de login que omite el reto con un dispositivo de confianza. |
 | Páginas de error | Vistas propias en `resources/views/errors` (403, 404, 419, 429, 500, 503 y los genéricos `4xx`/`5xx`), todas sobre `errors/layout`, en español, sin detalles técnicos (nunca el mensaje de la excepción) y sin código inline (cumplen la CSP con el CSS de Vite). Un view composer en `AppServiceProvider` elige el layout: el de gestión solo si el host es `GESTION_DOMAIN`; cualquier otro host (sitio, `www`, IP) usa el del sitio (azul BUZA y logo) y nunca enlaza a la gestión. 419 en gestión ofrece "Volver a iniciar sesión"; 429 muestra `auth.throttle`. Con `APP_DEBUG=true` (solo local) los 5xx siguen mostrando la página de depuración. |
 | Aislamiento por sucursal | `BranchScope` + Policies + revalidación de sucursal en cada request. |
 | Auditoría | `ActivityLogger::log($action, $subject, $properties)` llamado desde Actions. |
@@ -515,7 +513,7 @@ El ancho efectivo de cada ticket es `branches.ticket_paper_width`.
 | `CACHE_STORE` | database | database | database |
 | `LOG_CHANNEL` | stack | daily | daily |
 | `DB_*` | MariaDB LTS local | BD staging | BD producción |
-| `MAIL_*` | log | SMTP Hostinger | SMTP Hostinger |
+| `MAIL_*` | log | log | log (sin buzón SMTP; no se envían correos, P-14) |
 
 - Staging usa su propia base de datos y nunca datos de producción sin anonimizar (para probar la migración legacy se usa una copia de `buza.db`).
 - Staging: sitio con `noindex` y `robots.txt` `Disallow: /`; opcionalmente HTTP Basic Auth en `.htaccess`.
@@ -704,7 +702,7 @@ Nunca `Schedule::command()`, `Schedule::exec()`, `runInBackground()` ni llamadas
 
 - Pest + `pest-plugin-laravel`. BD de pruebas MariaDB (para validar `CHECK`, columnas generadas y bloqueos); SQLite en memoria solo para pruebas unitarias que no tocan BD.
 - `tests/Unit`: `OrderCalculator`, `DiscountAllocator`, `DiscountLimit`, `PriceResolver`, `TicketDocumentBuilder`, `EscPosTicketRenderer` (bytes esperados, ancho de 32/48 columnas), `LegacyFolioClassifier`, `LegacyToppingMapper`, enums.
-- `tests/Feature`: un archivo por caso de uso (`CompleteSaleTest`, `OpenCashSessionTest`, `RecordCashMovementTest`, `ReopenCashSessionTest` (el cierre anterior queda como fila `reopened` y sobrevive a la purga de bitácora), `AdjustCashSessionTest` (el corte original no cambia), `CaptureManualSaleTest`, `IssueManualFolioBatchTest`, `ImportLegacyTest`, `BranchIsolationTest`, `LoginThrottleTest`, `UnlockLoginCommandTest`, `AdminRequiresTwoFactorTest`, `AdminPasswordResetTest`, `TrustedDeviceTest`, `ErrorPagesTest`, `HttpsTest`, …).
+- `tests/Feature`: un archivo por caso de uso (`CompleteSaleTest`, `OpenCashSessionTest`, `RecordCashMovementTest`, `ReopenCashSessionTest` (el cierre anterior queda como fila `reopened` y sobrevive a la purga de bitácora), `AdjustCashSessionTest` (el corte original no cambia), `CaptureManualSaleTest`, `IssueManualFolioBatchTest`, `ImportLegacyTest`, `BranchIsolationTest`, `LoginThrottleTest`, `UnlockLoginCommandTest`, `AdminRequiresTwoFactorTest`, `ResetPasswordCommandTest`, `TrustedDeviceTest`, `ErrorPagesTest`, `HttpsTest`, …).
 - Pruebas obligatorias de aislamiento: un staff no puede leer ni escribir ventas, cajas ni movimientos de otra sucursal.
 - `ImportLegacyTest` usa un `buza.db` de muestra con folios `undefined`, `NaN` y duplicados.
 - Factories para todos los modelos; estados (`->admin()`, `->staff()`, `->closed()`, `->voided()`, `->manual()`, `->legacy()`).
@@ -714,7 +712,7 @@ Nunca `Schedule::command()`, `Schedule::exec()`, `runInBackground()` ni llamadas
 
 | Paquete | Uso |
 |---|---|
-| `laravel/fortify` | Login, throttling, 2FA TOTP, recuperación de contraseña (admin), cambio de contraseña (vistas propias en Blade). Desde la v1.44 instala como dependencia obligatoria `laravel/passkeys` (pre-1.0) y librerías WebAuthn; la feature `passkeys()` **no** se habilita y su tabla no se crea. |
+| `laravel/fortify` | Login, throttling, 2FA TOTP, cambio de contraseña (vistas propias en Blade). Sin recuperación por correo (P-14). Desde la v1.44 instala como dependencia obligatoria `laravel/passkeys` (pre-1.0) y librerías WebAuthn; la feature `passkeys()` **no** se habilita y su tabla no se crea. |
 | `intervention/image` (v3) | Redimensionar y convertir a WebP. |
 | `mike42/escpos-php` | Generar bytes ESC/POS (incluido logo rasterizado) en memoria. Validar compatibilidad con PHP 8.3 al instalar; si falla, generador propio en `app/Services/Printing` (sección 8.1). |
 | `barryvdh/laravel-dompdf` | PDF del talonario. |

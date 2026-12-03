@@ -2,6 +2,8 @@
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use PragmaRX\Google2FA\Google2FA;
 use Tests\TestCase;
 
@@ -67,4 +69,15 @@ function startChallenge(string $username)
 {
     return test()->post(gestion('/login'), ['username' => $username, 'password' => 'contrasena-segura'])
         ->assertRedirect(gestion('/two-factor-challenge'));
+}
+
+/** An open session row of the user (buza:reset-2fa and buza:reset-password close them). */
+function sessionRowFor(User $user): void
+{
+    DB::table('sessions')->insert([
+        'id' => Str::random(40),
+        'user_id' => $user->id,
+        'payload' => '',
+        'last_activity' => time(),
+    ]);
 }

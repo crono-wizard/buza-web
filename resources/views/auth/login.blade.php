@@ -16,10 +16,9 @@
             <x-form.button>Entrar</x-form.button>
         </form>
 
-        <div class="mt-6 text-center">
-            <a href="{{ route('password.request') }}" class="inline-block px-4 py-3 text-base font-medium text-slate-600 underline hover:text-slate-900">
-                ¿Olvidaste tu contraseña?
-            </a>
-        </div>
+        {{-- P-14: no recovery by email; an admin resets forgotten passwords. --}}
+        <p class="mt-6 text-center text-base text-slate-600">
+            Si olvidaste tu contraseña, pide al administrador que la restablezca.
+        </p>
     </x-auth-card>
 @endsection

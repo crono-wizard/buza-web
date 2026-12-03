@@ -56,7 +56,7 @@
 - **AUT-08** Usuarios creados o reseteados por un admin reciben contraseña temporal aleatoria (mostrada una sola vez) y deben cambiarla en el primer acceso.
 - **AUT-09** Usuario desactivado no puede iniciar sesión; sus sesiones abiertas se invalidan (borrado de sus filas en `sessions`).
 - **AUT-10** Bitácora de logins: usuario (o username intentado), IP, user agent, sucursal elegida, resultado (éxito / fallo / bloqueo) y fecha.
-- **AUT-11** Recuperación de contraseña por correo solo para `admin` (SMTP de Hostinger); el admin debe tener email registrado. El staff no tiene recuperación por correo: la contraseña la resetea un admin (AUT-08). La pantalla de recuperación responde igual exista o no el usuario.
+- **AUT-11** No hay recuperación de contraseña por correo (P-14, 2026-12-02). La pantalla de login indica "Si olvidaste tu contraseña, pide al administrador que la restablezca." Un admin restablece la contraseña de cualquier usuario con una contraseña temporal (AUT-08, desde el módulo de usuarios). Si no hay otro admin disponible, se restablece por SSH con `php artisan buza:reset-password {username}`. Se recomienda tener al menos dos admins.
 
 ### 3.2 Sucursales (SUC) — admin
 - **SUC-01** CRUD de sucursales: nombre, código de folio (3 letras, único, inmutable una vez que tenga ventas), dirección, teléfono, WhatsApp, horario, URL/embebido de mapa, coordenadas opcionales, orden, activa, visible en sitio, ancho de papel de ticket (58 u 80 mm, default 58), serie de folio manual (default `<código>-M`).
@@ -255,9 +255,11 @@ Formato: **HU-xx** Como *rol*, quiero *acción*, para *beneficio*. Criterios de 
 - CA2: si no hay caja abierta en esa sucursal, la abro yo.
 - CA3: las ventas quedan con mi usuario y esa sucursal.
 
-**HU-04** Como admin, quiero recuperar mi contraseña por correo, para no quedar fuera del sistema.
-- CA1: recibo un enlace de un solo uso con expiración.
-- CA2: un staff no puede usar esta recuperación.
+**HU-04** Como admin, si olvido mi contraseña, quiero que otro admin (o el responsable del servidor por SSH) me la restablezca, para no quedar fuera del sistema.
+- CA1: recibo una contraseña temporal que debo cambiar al entrar.
+- CA2: se cierran mis sesiones y se revocan mis dispositivos de confianza; mi 2FA no cambia y se sigue pidiendo.
+- CA3: queda registrado como `password_reset` en la bitácora de accesos.
+- CA4: no existe recuperación por correo para ningún rol.
 
 ### POS
 **HU-05** Como staff, quiero armar una orden con varios helados y ver el total en vivo, para cobrar correctamente.
@@ -383,7 +385,7 @@ Formato: **HU-xx** Como *rol*, quiero *acción*, para *beneficio*. Criterios de 
 | P-11 | Bloquear ventas y exigir cierre manual de sesiones de días anteriores; solo el admin puede reabrir la última sesión del día. | 2026-11-29 |
 | P-12 | Obligatorio elegir un topping por cada extra cobrado. | 2026-11-29 |
 | P-13 | Se mantienen los 3 productos sin efecto en precio (precio por tamaño × modalidad, base + override por sucursal). Si aparecen productos con precio propio se agrega `product_id` a la matriz sin rediseñar. | 2026-11-29 |
-| P-14 | Login por username. Staff sin recuperación por correo (la resetea el admin); admin con recuperación por correo (SMTP de Hostinger). 2FA obligatorio para admin, opcional para staff. | 2026-11-29 |
+| P-14 | Login por username. **Sin recuperación de contraseña por correo para ningún rol** (no habrá buzón SMTP; `MAIL_MAILER=log` en todos los entornos): un admin restablece la contraseña con una contraseña temporal y, si no hay otro admin, se usa `php artisan buza:reset-password {username}` por SSH (contraseña temporal, cierra sesiones, revoca dispositivos de confianza, registra `password_reset`, no toca el 2FA). Se recomienda tener al menos dos admins. 2FA obligatorio para admin, opcional para staff. Reemplaza la versión del 2026-11-29 (admin con recuperación por correo). | 2026-12-02 |
 | P-15 | El sitio muestra el precio base, o "desde $X" si hay overrides menores. | 2026-11-29 |
 | P-16 | Bitácoras con retención de 12 meses, purga mensual vía scheduler. | 2026-11-29 |
 | P-17 | El admin en modo Venta usa la sesión abierta de la sucursal; si no hay, la abre él. | 2026-11-29 |
@@ -410,6 +412,11 @@ Decisiones técnicas complementarias (2026-12-01, módulo de autenticación):
 - AUT-03: si un admin pierde el teléfono y los códigos de recuperación, se recupera con `php artisan buza:reset-2fa {username}` por SSH (opción `--temp-password` para además asignar una contraseña temporal). Queda en `login_logs` con el evento `two_factor_reset`. Al entrar debe volver a configurar el 2FA. Se recomienda tener al menos dos admins para que el camino normal sea USR-04.
 - `/seguridad/2fa` pide confirmar la contraseña antes de mostrarse (muestra la clave secreta); los códigos de recuperación se muestran una sola vez.
 
+Decisiones técnicas complementarias (2026-12-02, cambio de P-14):
+- Se quitaron `Features::resetPasswords()` de Fortify, las rutas `/recuperar` y `/restablecer`, sus vistas, el broker `admins` con su proveedor `active_admins`, el límite por IP de `/recuperar` y los textos del correo. P-23 queda sin efecto.
+- `buza:reset-password {username}` (Action `App\Actions\Users\ResetPassword`, reutilizable por el módulo de usuarios): pide confirmación (sin interacción no hace nada), asigna contraseña temporal con `SetTemporaryPassword`, rota `remember_token`, borra sus sesiones, revoca sus dispositivos de confianza y registra `password_reset` con `user_agent = 'consola: buza:reset-password'`. No toca el 2FA: un admin que perdió también el teléfono usa además `buza:reset-2fa`.
+- **Se recomienda tener al menos dos admins**: así el restablecimiento normal lo hace otro admin y el SSH queda como último recurso.
+
 ## 7. Preguntas abiertas
 
 Decisiones provisionales tomadas el 2026-12-01 sin confirmación, aplicadas con la opción más conservadora. Pasan a "Decisiones" al confirmarse.
@@ -417,7 +424,7 @@ Decisiones provisionales tomadas el 2026-12-01 sin confirmación, aplicadas con 
 | # | Tema | Decisión provisional |
 |---|---|---|
 | P-22 | Límite del reto 2FA | 5 intentos por minuto por usuario retado (compartido entre sus sesiones e IPs), no por sesión. Al pasarlo vuelve al reto con el mensaje genérico de bloqueo; no se registra en `login_logs` (los códigos fallidos sí, como `two_factor_failed`). |
-| P-23 | Recuperación de contraseña | Límite de 5 solicitudes por IP cada 15 min, además del de 60 s por cuenta del broker; al pasarlo no se envía nada y la respuesta es la misma. El correo se envía después de responder. La contraseña nueva debe ser distinta de la actual. Restablecerla cierra todas las sesiones del admin y quita `must_change_password`. |
+| P-23 | Recuperación de contraseña | **Sin efecto** desde el 2026-12-02: se eliminó la recuperación por correo (P-14). |
 | P-24 | `buza:create-admin` | La contraseña la teclea quien ejecuta el comando (oculta, con confirmación), como dice `modelo-datos.md` §7, y no es temporal. Username `^[a-z0-9._-]{3,50}$` (la regla definitiva llega con USR-01). `DatabaseSeeder` ya no crea el usuario de prueba de Laravel. |
 | P-25 | Cabeceras | `SecurityHeaders` y `NoIndex` son globales (ambos dominios, también `/up` y errores). El sitio usa la misma CSP que la gestión más `object-src 'none'`. HSTS de 1 año sin `includeSubDomains` ni `preload`. |
 | P-26 | Indexación fuera de producción | Fuera de producción ambos dominios llevan `X-Robots-Tag: noindex` y `robots.txt` con `Disallow: /`. Se eliminó `public/robots.txt` estático. |
@@ -429,3 +436,4 @@ Decisiones provisionales tomadas el 2026-12-02 sin confirmación (DECISIÓN PROV
 | P-27 | HTTPS y proxies | `URL::forceHttps()` solo en producción (staging sigue el esquema de la petición). Redirección 301 en `.htaccess` que respeta `X-Forwarded-Proto` y excluye `*.localhost`, `127.0.0.1` y `/.well-known/acme-challenge/`. **No se confía en ningún proxy** hasta verificar en staging (`docs/arquitectura.md` §10.3); si hace falta, solo rangos concretos del proveedor, nunca `'*'`. |
 | P-28 | Páginas de error | Vistas propias 403, 404, 419, 429, 500, 503 y genéricas 4xx/5xx. Layout de gestión solo en `GESTION_DOMAIN`; cualquier otro host (sitio, `www`, IP directa) usa el del sitio, que nunca enlaza a la gestión. 419 en el sitio solo ofrece "Volver al inicio". Nunca se muestra el mensaje de la excepción (ni el de `abort()`). |
 | P-29 | Confiar en este dispositivo (2FA) | Propuesta implementada para revisión: 30 días fijos desde que se confía (sin renovación ni rotación del token en cada uso); una cookie por navegador (si otro usuario confía en el mismo navegador, reemplaza al anterior y su fila se borra); no se ata a user agent ni IP (solo se muestran); también se puede confiar tras usar un código de recuperación; se revoca además con la contraseña temporal asignada por un admin (`SetTemporaryPassword`); el login con dispositivo de confianza deja `success` + `trusted_device_used`; cookie `Secure` si `SESSION_SECURE_COOKIE` o producción; revocar exige confirmación reciente de la contraseña; sin tope de dispositivos por usuario; disponible para admin y staff con 2FA. |
+| P-30 | Correo obligatorio para admin | Sin la recuperación por correo, `users.email` ya no es necesario para admin. Se mantienen por ahora el `CHECK (role <> 'admin' OR email IS NOT NULL)`, la regla de USR-01 y `--email` obligatorio en `buza:create-admin` (lo más conservador: no se cambia el esquema). **Pendiente de decidir** si se vuelve opcional. |

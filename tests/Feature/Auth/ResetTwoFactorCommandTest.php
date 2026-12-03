@@ -6,7 +6,6 @@ use App\Models\User;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 
 /*
  * AUT-03: last-resort two-factor reset from the server console (buza:reset-2fa).
@@ -21,16 +20,6 @@ beforeEach(function () {
         'password' => 'contrasena-segura',
     ]);
 });
-
-function sessionRowFor(User $user): void
-{
-    DB::table('sessions')->insert([
-        'id' => Str::random(40),
-        'user_id' => $user->id,
-        'payload' => '',
-        'last_activity' => time(),
-    ]);
-}
 
 it('removes two-factor, closes sessions and logs two_factor_reset', function () {
     sessionRowFor($this->admin);

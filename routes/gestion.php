@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Route;
 | Management app routes (GESTION_DOMAIN)
 |--------------------------------------------------------------------------
 |
-| Authentication routes (login, logout, 2FA, password reset) are registered
+| Authentication routes (login, logout, 2FA, password change) are registered
 | by Fortify on this same domain (config/fortify.php).
 |
 */

@@ -25,7 +25,7 @@ class CreateAdmin extends Command
     protected $signature = 'buza:create-admin
         {username : Nombre de usuario (minúsculas, números, punto, guion o guion bajo)}
         {--name= : Nombre completo}
-        {--email= : Correo (obligatorio: se usa para recuperar la contraseña)}';
+        {--email= : Correo (obligatorio para admin)}';
 
     protected $description = 'Crea un usuario administrador';
 

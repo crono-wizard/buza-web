@@ -5,14 +5,5 @@
     "two-factor-authentication-enabled": "Escanea el código QR y escribe el código de la aplicación para terminar.",
     "two-factor-authentication-confirmed": "La verificación en dos pasos está activa.",
     "two-factor-authentication-disabled": "La verificación en dos pasos se desactivó.",
-    "recovery-codes-generated": "Se generaron códigos de recuperación nuevos. Los anteriores ya no sirven.",
-    "Reset Password Notification": "Restablecer contraseña de BUZA Gestión",
-    "You are receiving this email because we received a password reset request for your account.": "Recibes este correo porque se pidió restablecer la contraseña de tu cuenta.",
-    "Reset Password": "Restablecer contraseña",
-    "This password reset link will expire in :count minutes.": "Este enlace vence en :count minutos.",
-    "If you did not request a password reset, no further action is required.": "Si no lo pediste tú, ignora este correo; tu contraseña no cambia.",
-    "Hello!": "Hola:",
-    "Regards,": "Saludos,",
-    "If you're having trouble clicking the \":actionText\" button, copy and paste the URL below\ninto your web browser:": "Si el botón \":actionText\" no funciona, copia y pega esta dirección en tu navegador:",
-    "All rights reserved.": "Todos los derechos reservados."
+    "recovery-codes-generated": "Se generaron códigos de recuperación nuevos. Los anteriores ya no sirven."
 }
