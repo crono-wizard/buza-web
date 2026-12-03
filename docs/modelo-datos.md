@@ -294,10 +294,10 @@ Los usuarios creados por la migración legacy quedan con `is_active = 0`, rol `s
 |---|---|---|
 | branch_id | BIGINT UNSIGNED | FK `branches`, `ON DELETE CASCADE` |
 | user_id | BIGINT UNSIGNED | FK `users`, `ON DELETE CASCADE` |
-| created_at | DATETIME | |
+| created_at | DATETIME | Default `CURRENT_TIMESTAMP` (así `sync()` no tiene que enviarlo). |
 
 PK compuesta `(branch_id, user_id)`; `INDEX(user_id)`.
-Los admin no necesitan filas aquí: en modo Venta pueden elegir cualquier sucursal activa.
+Los admin no tienen filas aquí (al crear o promover a un admin se le quitan): en modo Venta pueden elegir cualquier sucursal activa. Todo staff tiene al menos una.
 
 #### `login_logs`
 | Columna | Tipo | Nulo | Notas |
@@ -306,7 +306,7 @@ Los admin no necesitan filas aquí: en modo Venta pueden elegir cualquier sucurs
 | user_id | BIGINT UNSIGNED | sí | FK `users` `ON DELETE SET NULL`. Nulo si el username no existe. |
 | username | VARCHAR(50) | no | Lo que se tecleó. |
 | branch_id | BIGINT UNSIGNED | sí | FK `branches` `ON DELETE SET NULL`. Sucursal elegida (se actualiza al elegirla). |
-| event | VARCHAR(20) | no | `CHECK (event IN ('success','failed','locked','two_factor_failed','two_factor_reset','trusted_device_used','logout','password_reset'))`. `two_factor_reset`: reset del 2FA por consola (`buza:reset-2fa`) o, más adelante, por un admin (USR-04). `password_reset`: contraseña restablecida con `buza:reset-password` o, más adelante, por un admin (`user_agent` indica el origen). `trusted_device_used`: login que omitió el reto 2FA con un dispositivo de confianza (va junto a su fila `success`; P-29). |
+| event | VARCHAR(20) | no | `CHECK (event IN ('success','failed','locked','two_factor_failed','two_factor_reset','trusted_device_used','logout','password_reset'))`. `two_factor_reset`: reset del 2FA por consola (`buza:reset-2fa`) o por un admin (USR-04, `user_agent = 'admin: {username}'`). `password_reset`: contraseña restablecida con `buza:reset-password` o por un admin (`user_agent` indica el origen: `consola: buza:reset-password` o `admin: {username}`). `trusted_device_used`: login que omitió el reto 2FA con un dispositivo de confianza (va junto a su fila `success`; P-29). |
 | ip | VARCHAR(45) | no | IPv4/IPv6. |
 | user_agent | VARCHAR(255) | sí | Truncado. |
 | created_at | DATETIME | no | |
@@ -769,6 +769,6 @@ La tabla `logs` legacy no se migra (su retención de 12 meses la haría casi irr
 - `sizes` + `size_prices`: Chico (none 75 / sweet 85·2 / healthy 95·2 / mixed 95·2), Grande (none 80 / sweet 105·3 / healthy 115·2 / mixed 115·2).
 - `products`: Natural, Sabor, Combinado.
 - `toppings`: lista legacy sin duplicados; los 7 compartidos asociados a ambas categorías.
-- `branches`: Pádel (`PAD`, serie manual `PAD-M`, papel 58) y Reforma (`REF`, serie manual `REF-M`, papel 58).
+- `branches`: Pádel (`PAD`, slug `padel`, serie manual `PAD-M`, papel 58, orden 1) y Reforma (`REF`, slug `reforma`, serie manual `REF-M`, papel 58, orden 2). `BranchSeeder` es idempotente (busca por código y no toca sucursales existentes); en un servidor se ejecuta una vez con `php artisan db:seed --class=BranchSeeder --force`.
 - `settings`: claves de la sección 3.4 con sus defaults.
 - `users`: un admin creado por comando de consola (`php artisan buza:create-admin`) con contraseña ingresada interactivamente y email opcional; **no** hay credenciales por defecto en ningún seeder (`DatabaseSeeder` no crea usuarios en ningún entorno).
