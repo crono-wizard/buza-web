@@ -765,10 +765,11 @@ La tabla `logs` legacy no se migra (su retención de 12 meses la haría casi irr
 
 ## 7. Datos iniciales (seeders)
 
-- `topping_categories`: sweet (Endulzados, 10.00), healthy (Sanísimos, 15.00).
+- `topping_categories`: sweet (Endulzados, 10.00), healthy (Sanísimos, 15.00). `ToppingCategorySeeder`, obligatorio en todo entorno (también lo ejecuta la importación).
 - `sizes` + `size_prices`: Chico (none 75 / sweet 85·2 / healthy 95·2 / mixed 95·2), Grande (none 80 / sweet 105·3 / healthy 115·2 / mixed 115·2).
 - `products`: Natural, Sabor, Combinado.
-- `toppings`: lista legacy sin duplicados; los 7 compartidos asociados a ambas categorías.
+- `toppings`: lista legacy sin duplicados (40); los 7 compartidos asociados a ambas categorías (47 filas en el pivote).
+- Los cuatro anteriores los crea `CatalogSeeder` (idempotente: no toca lo existente) en entornos sin `buza.db`. En staging y producción se usa la importación: `php artisan buza:import-legacy-catalog {ruta-de-una-copia-de-buza.db}`, que copia el archivo a `storage/app/legacy`, lo abre en solo lectura, crea o actualiza tamaños, precios base, precios de extra, toppings (fusiona los duplicados "ambos") y productos, borra la copia y reporta lo importado, los toppings fusionados, los posibles duplicados (nombres que solo difieren en una "s" final) y lo que no pudo mapear. Es idempotente, empareja por nombre normalizado (sin acentos, minúsculas) conservando la ortografía existente, reemplaza los precios base por los del legacy (pide confirmación; `--force` la omite) y no toca los overrides por sucursal.
 - `branches`: Pádel (`PAD`, slug `padel`, serie manual `PAD-M`, papel 58, orden 1) y Reforma (`REF`, slug `reforma`, serie manual `REF-M`, papel 58, orden 2). `BranchSeeder` es idempotente (busca por código y no toca sucursales existentes); en un servidor se ejecuta una vez con `php artisan db:seed --class=BranchSeeder --force`.
 - `settings`: claves de la sección 3.4 con sus defaults.
 - `users`: un admin creado por comando de consola (`php artisan buza:create-admin`) con contraseña ingresada interactivamente y email opcional; **no** hay credenciales por defecto en ningún seeder (`DatabaseSeeder` no crea usuarios en ningún entorno).
