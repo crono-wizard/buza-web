@@ -7,6 +7,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -17,10 +18,14 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, TwoFactorAuthenticatable;
 
+    /** Lowercase letters, digits, dot, dash and underscore (USR-01). */
+    public const USERNAME_PATTERN = '/^[a-z0-9._-]{3,50}$/';
+
     /**
      * The attributes that are mass assignable.
      *
-     * role, is_active and must_change_password are deliberately excluded:
+     * role, is_active, must_change_password and can_record_cash_movements are
+     * deliberately excluded:
      * they are security-relevant and are set explicitly by Actions.
      *
      * @var list<string>
@@ -59,6 +64,7 @@ class User extends Authenticatable
             'role' => Role::class,
             'is_active' => 'boolean',
             'must_change_password' => 'boolean',
+            'can_record_cash_movements' => 'boolean',
         ];
     }
 
@@ -68,6 +74,34 @@ class User extends Authenticatable
     public function trustedDevices(): HasMany
     {
         return $this->hasMany(TrustedDevice::class);
+    }
+
+    /**
+     * Branches assigned to a staff user (USR-02). Admins have none.
+     *
+     * @return BelongsToMany<Branch, $this>
+     */
+    public function branches(): BelongsToMany
+    {
+        return $this->belongsToMany(Branch::class);
+    }
+
+    /**
+     * Branches the user can work in: any active one for admins, the assigned
+     * active ones for staff (AUT-04, SUC-02).
+     *
+     * @return Builder<Branch>
+     */
+    public function availableBranches(): Builder
+    {
+        $query = $this->isAdmin() ? Branch::query() : Branch::whereHas('users', fn ($q) => $q->whereKey($this->id));
+
+        return $query->active()->ordered();
+    }
+
+    public function canUseBranch(Branch $branch): bool
+    {
+        return $this->availableBranches()->whereKey($branch->id)->exists();
     }
 
     public function isAdmin(): bool

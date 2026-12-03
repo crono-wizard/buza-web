@@ -81,3 +81,13 @@ function sessionRowFor(User $user): void
         'last_activity' => time(),
     ]);
 }
+
+/*
+| Branches and users helpers.
+*/
+
+/** An admin that can use the app right away (confirmed two-factor, AUT-03). */
+function adminUser(array $attributes = []): User
+{
+    return User::factory()->admin()->withTwoFactor()->create($attributes);
+}

@@ -4,8 +4,10 @@ namespace App\Providers;
 
 use App\Listeners\RecordAuthenticationEvents;
 use App\Models\User;
+use App\Services\Branches\BranchContext;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -17,7 +19,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Active branch and mode of the request (docs/arquitectura.md §5).
+        $this->app->scoped(BranchContext::class);
     }
 
     /**
@@ -30,6 +33,9 @@ class AppServiceProvider extends ServiceProvider
         URL::forceHttps($this->app->isProduction());
 
         Event::subscribe(RecordAuthenticationEvents::class);
+
+        // Visible URLs in Spanish: /admin/usuarios/crear, /admin/usuarios/{user}/editar.
+        Route::resourceVerbs(['create' => 'crear', 'edit' => 'editar']);
 
         // AUT-03: two-factor is mandatory for admins, optional for staff.
         Gate::define('disable-own-two-factor', fn (User $user) => ! $user->isAdmin());

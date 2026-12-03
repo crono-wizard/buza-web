@@ -17,10 +17,15 @@ class SetTemporaryPassword
 
     public function __construct(private TrustedDevices $trustedDevices) {}
 
+    /** Letters and digits only: it is read aloud or typed on a tablet. */
+    public static function generate(): string
+    {
+        return Str::password(self::LENGTH, symbols: false);
+    }
+
     public function handle(User $user): string
     {
-        // Letters and digits only: it is read aloud or typed on a tablet.
-        $password = Str::password(self::LENGTH, symbols: false);
+        $password = self::generate();
 
         DB::transaction(function () use ($user, $password) {
             $user->forceFill([

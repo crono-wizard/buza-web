@@ -1,42 +1,33 @@
-@extends('layouts.gestion')
+@extends('layouts.app')
 
 @section('title', 'Inicio · BUZA Gestión')
 
-@section('content')
-    {{-- Provisional home (auth module). Branch selection arrives with AUT-04. --}}
-    <main class="mx-auto max-w-3xl px-4 py-10 sm:px-6">
-        <header class="flex flex-wrap items-center justify-between gap-4">
-            <p class="text-2xl font-bold tracking-wide text-buza-blue">BUZA Gestión</p>
+@section('page')
+    @php($branch = app(\App\Services\Branches\BranchContext::class)->branch())
 
-            <form method="POST" action="{{ route('logout') }}">
-                @csrf
-                <button type="submit"
-                    class="rounded-lg border border-slate-300 bg-white px-5 py-3 text-base font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-buza-blue">
-                    Cerrar sesión
-                </button>
-            </form>
-        </header>
+    <section class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+        <h1 class="text-xl font-semibold text-slate-900">Hola, {{ auth()->user()->name }}</h1>
 
-        @if (session('status'))
-            <p class="mt-6 rounded-lg bg-sky-50 px-4 py-3 text-sm text-sky-900" role="status">
-                {{ session('status') }}
+        @if ($branch)
+            <p class="mt-2 text-base text-slate-600">
+                Estás trabajando en la sucursal <strong class="text-slate-900">{{ $branch->name }}</strong>.
+                El punto de venta llega en el siguiente módulo.
             </p>
-        @endif
+        @else
+            <p class="mt-2 text-base text-slate-600">Modo Administración.</p>
 
-        <section class="mt-8 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
-            <h1 class="text-xl font-semibold text-slate-900">{{ auth()->user()->name }}</h1>
-            <p class="mt-1 text-slate-600">{{ auth()->user()->role->label() }}</p>
-
-            <div class="mt-6 flex flex-wrap gap-3">
-                <a href="{{ route('password.change') }}"
-                    class="inline-block rounded-lg border border-slate-300 px-5 py-3 text-base font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-buza-blue">
-                    Cambiar contraseña
+            <div class="mt-6 grid gap-4 sm:grid-cols-2">
+                <a href="{{ route('admin.branches.index') }}"
+                    class="rounded-xl border border-slate-200 p-5 hover:border-buza-blue hover:bg-slate-50">
+                    <span class="block text-lg font-semibold text-slate-900">Sucursales</span>
+                    <span class="mt-1 block text-sm text-slate-600">Datos, folios y ticket de cada sucursal.</span>
                 </a>
-                <a href="{{ route('two-factor.setup') }}"
-                    class="inline-block rounded-lg border border-slate-300 px-5 py-3 text-base font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-buza-blue">
-                    Verificación en dos pasos
+                <a href="{{ route('admin.users.index') }}"
+                    class="rounded-xl border border-slate-200 p-5 hover:border-buza-blue hover:bg-slate-50">
+                    <span class="block text-lg font-semibold text-slate-900">Usuarios</span>
+                    <span class="mt-1 block text-sm text-slate-600">Altas, sucursales, permisos y accesos.</span>
                 </a>
             </div>
-        </section>
-    </main>
+        @endif
+    </section>
 @endsection

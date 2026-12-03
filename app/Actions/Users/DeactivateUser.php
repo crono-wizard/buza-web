@@ -4,21 +4,27 @@ namespace App\Actions\Users;
 
 use App\Models\User;
 use App\Services\Auth\TrustedDevices;
+use App\Services\Users\AdminGuard;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
  * AUT-09: deactivate a user, invalidate all of their open sessions and revoke
  * their trusted devices (P-29).
- * Authorization (admin only, not oneself) belongs to the users module.
+ * Never the last active admin (USR-03). Not oneself: UserPolicy.
  */
 class DeactivateUser
 {
-    public function __construct(private TrustedDevices $trustedDevices) {}
+    public function __construct(
+        private TrustedDevices $trustedDevices,
+        private AdminGuard $adminGuard,
+    ) {}
 
     public function handle(User $user): void
     {
         DB::transaction(function () use ($user) {
+            $this->adminGuard->ensureAnotherActiveAdmin($user);
+
             $user->forceFill([
                 'is_active' => false,
                 'remember_token' => Str::random(60),

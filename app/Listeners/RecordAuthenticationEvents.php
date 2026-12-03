@@ -2,7 +2,9 @@
 
 namespace App\Listeners;
 
+use App\Actions\Auth\SelectActiveBranch;
 use App\Enums\LoginEvent;
+use App\Models\LoginLog;
 use App\Models\User;
 use App\Services\Auth\LoginLogger;
 use Illuminate\Auth\Events\Failed;
@@ -34,7 +36,12 @@ class RecordAuthenticationEvents
             User::whereKey($user->id)->toBase()->update(['last_login_at' => now()]);
         }
 
-        $this->record(LoginEvent::Success, $user);
+        $log = $this->record(LoginEvent::Success, $user);
+
+        // The branch chosen next is written to this row (AUT-10).
+        if (request()->hasSession()) {
+            request()->session()->put(SelectActiveBranch::LOGIN_LOG_SESSION_KEY, $log->id);
+        }
     }
 
     public function onFailed(Failed $event): void
@@ -86,9 +93,9 @@ class RecordAuthenticationEvents
         ];
     }
 
-    private function record(LoginEvent $event, ?User $user, ?string $username = null): void
+    private function record(LoginEvent $event, ?User $user, ?string $username = null): LoginLog
     {
-        $this->logger->record($event, $user, $username, request()->ip(), request()->userAgent());
+        return $this->logger->record($event, $user, $username, request()->ip(), request()->userAgent());
     }
 
     private function normalize(mixed $username): ?string
