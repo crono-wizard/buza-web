@@ -3,7 +3,7 @@
 namespace App\Actions\Branches;
 
 use App\Models\Branch;
-use Illuminate\Support\Str;
+use App\Support\UniqueSlug;
 
 /**
  * SUC-01: creates a branch with a unique slug taken from its name. The slug is
@@ -17,20 +17,8 @@ class CreateBranch
     public function handle(array $data): Branch
     {
         $branch = new Branch($data);
-        $branch->forceFill(['slug' => $this->uniqueSlug($data['name'])])->save();
+        $branch->forceFill(['slug' => UniqueSlug::for(Branch::class, $data['name'], 'sucursal')])->save();
 
         return $branch;
-    }
-
-    private function uniqueSlug(string $name): string
-    {
-        $base = Str::slug($name) ?: 'sucursal';
-        $slug = $base;
-
-        for ($i = 2; Branch::where('slug', $slug)->exists(); $i++) {
-            $slug = "{$base}-{$i}";
-        }
-
-        return $slug;
     }
 }

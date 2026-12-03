@@ -50,17 +50,18 @@ app/
     Branches/        CreateBranch, UpdateBranch
     Users/           CreateUser, UpdateUser, ResetPassword, SetTemporaryPassword, ResetTwoFactor, DeactivateUser,
                      ReactivateUser
-    Catalog/         CreateSize, UpdateSize, CreateTopping, UpdateTopping, CreateProduct, UpdateProduct
-    Pricing/         UpdateBasePrices, SetBranchOverride, ApplyBasePriceToAllBranches
+    Catalog/         CreateProduct, CreateSize (con sus 4 precios base), SaveTopping (alta y edición con categorías);
+                     editar producto o tamaño es un update directo en el controlador
+    Pricing/         UpdateBasePrices, SetBranchPrices, ApplyBasePriceToAllBranches
     CashSessions/    OpenCashSession, CloseCashSession, ReopenCashSession, AdjustCashSession,
                      RecordCashMovement
     Sales/           CompleteSale, VoidSale, RecordPrint
     ManualSales/     IssueManualFolioBatch, CaptureManualSale
     Settings/        UpdateSiteSettings, UpdateTicketSettings, UpdatePosSettings
     Site/            StoreSlider, UpdateSlider, StoreGalleryImage
-  Console/Commands/  CreateAdmin, ResetPassword, ResetTwoFactor, UnlockLogin, ImportLegacy
-  Data/              Objetos inmutables (readonly): OrderLineInput, OrderInput, CalculatedLine, CalculatedOrder,
-                     TicketDocument
+  Console/Commands/  CreateAdmin, ResetPassword, ResetTwoFactor, UnlockLogin, ImportLegacyCatalog, ImportLegacy
+  Data/              Objetos inmutables (readonly): PriceQuote, PriceRow, OrderLineInput, OrderInput, CalculatedLine,
+                     CalculatedOrder, TicketDocument
   Enums/             Role, AppMode, ToppingMode, PaymentMethod, DiscountType, SaleStatus, PrintType,
                      PrintDriver, CashMovementType, CashSessionOrigin, LoginEvent
   Events/            SaleCompleted, SaleVoided, CashSessionOpened, CashSessionClosed
@@ -79,7 +80,7 @@ app/
         Admin/       DashboardController, ReportController, BranchController, UserController,
                      UserStatusController, UserPasswordResetController, UserTwoFactorResetController,
                      ProductController, SizeController, ToppingController, PriceController,
-                     BranchPriceController, ManualFolioBatchController, ManualSaleController,
+                     BranchPriceController, ApplyBasePriceController, ManualFolioBatchController, ManualSaleController,
                      SliderController, GalleryController, SiteSettingsController, PosSettingsController,
                      LoginLogController, ActivityLogController, CashSessionAdminController
     Middleware/      ResolveBranchContext, EnsureActiveBranch, EnsureMode, EnsureRole, RequireTwoFactorForAdmins,
@@ -94,17 +95,19 @@ app/
     Auth/            LoginLogger, LoginRateLimiter, TrustedDevices
     Branches/        BranchContext (sucursal activa; el modo se deriva de ella; scoped por request)
     Users/           AdminGuard (nunca sin un admin activo)
-    Pricing/         PriceResolver, OrderCalculator, DiscountAllocator, DiscountLimit
+    Pricing/         Money (centavos enteros), PriceResolver, OrderCalculator, DiscountAllocator, DiscountLimit
     Sales/           FolioGenerator, ManualFolioGenerator
     CashSessions/    CashSessionScope (interfaz), PerBranchDailyScope, PerCashierDailyScope,
                      CashSessionSummaryBuilder
     Printing/        TicketDocumentBuilder (venta/corte → TicketDocument),
                      HtmlTicketRenderer, EscPosTicketRenderer, ManualPadPdfRenderer
-    Legacy/          LegacyImporter, LegacyFolioClassifier, LegacyToppingMapper
+    Legacy/          LegacyDatabase (copia en solo lectura), LegacyName (normalización), LegacyCatalogImporter,
+                     LegacyCatalogReport; futuro: LegacyImporter, LegacyFolioClassifier, LegacyToppingMapper
     Reports/         RevenueReport, ProductMixReport, DiscountReport
     Images/          ImageProcessor
     Audit/           ActivityLogger
   Providers/         AppServiceProvider (bindings: CashSessionScope, BranchContext), FortifyServiceProvider
+  Support/           UniqueSlug (slug único para sucursales y productos)
   View/Components/   GestionNav (navegación de gestión: sucursal, modo y menú por rol)
 bootstrap/app.php    Registro de rutas por dominio y middleware
 config/buza.php      Dominios, regla de caja, tiempos de inactividad, tamaños de imagen, ticket
@@ -246,10 +249,10 @@ Grupo base de la app: `auth` y `gestion.session` (que incluye el 2FA obligatorio
 | `/admin/ventas-manuales/capturar` (GET/POST) | Captura de ventas manuales. |
 | `/admin/sucursales` (`admin.branches.*`) | Resource sin `show` ni destroy (`/crear`, `/{branch}/editar`); baja lógica con "Activa". |
 | `/admin/usuarios` (`admin.users.*`) + `PATCH {user}/estado`, `POST {user}/restablecer-contrasena`, `POST {user}/quitar-2fa` | Usuarios sin `show` ni destroy (incluye sucursales y permiso de movimientos de efectivo). |
-| `/admin/productos`, `/admin/tamanos`, `/admin/toppings` | Catálogo (sin destroy; desactivar). |
-| `GET/PUT /admin/precios` | Matriz base (tamaño × modalidad, extras). |
-| `GET/PUT /admin/precios/sucursales/{branch}` | Overrides de una sucursal. |
-| `POST /admin/precios/aplicar-base` | Aplicar precio base a todas (alcance: una combinación o todo). |
+| `/admin/productos` (`admin.products.*`), `/admin/tamanos` (`admin.sizes.*`), `/admin/toppings` (`admin.toppings.*`, filtro `?categoria=sweet\|healthy`) | Catálogo: resource sin `show` ni destroy; desactivar. Un tamaño nuevo trae sus 4 precios; después se editan en `/admin/precios`. |
+| `GET/PUT /admin/precios` (`admin.prices.edit` / `.update`) | Matriz base (precio e incluidos por tamaño × modalidad), extras por categoría (nombre y precio) y cuántas sucursales tienen precio propio de cada uno. |
+| `GET/PUT /admin/precios/sucursales/{branch}` (`admin.branch-prices.*`) | Base, precio de la sucursal y precio que se cobra; resalta los distintos. Vacío o igual al base = sin override. |
+| `POST /admin/precios/aplicar-base` (`admin.prices.apply-base`) | Aplicar precio base a todas: `size_price_id` (una combinación), `topping_category_id` (un extra) o nada (todos). Con confirmación (`confirmSubmit`). |
 | `GET/PUT /admin/ajustes/pos` | Tope de descuento del staff. |
 | `GET/PUT /admin/ajustes/ticket` | Leyenda, razón social, RFC, pie. |
 | `/admin/sitio/sliders`, `/admin/sitio/galeria` | Resource con reordenamiento. |
@@ -352,6 +355,11 @@ sequenceDiagram
 7. Pago: `cash` → todo efectivo; `card` → todo tarjeta; `mixed` → valores capturados, deben sumar exactamente el total.
 
 Estas funciones son puras (sin BD) y tienen pruebas unitarias con los casos del legacy.
+
+Implementado (módulo de catálogo y precios):
+- `Money` (`app/Services/Pricing`): importe en centavos enteros; se construye desde los `DECIMAL` como texto (`Money::of('85.50')`) y vuelve como `"85.50"` (`toDecimal()`) o `"$85.50"` (`format()`). Nunca `float`; el único redondeo desde `REAL` está en `LegacyDatabase::money()`.
+- `PriceQuote::calculate()` (pura): precio de un helado = precio de tamaño × modalidad + Σ extras × precio de extra; rechaza extras de categorías que la modalidad no admite (`none` ninguna, `mixed` ambas) y cantidades negativas.
+- `PriceResolver` (con BD): `quote(Branch, Size, ToppingMode, extras)` aplica override o base; `extraPrices()`, `sizeRows()` y `extraRows()` (filas base / override / efectivo de la pantalla PRE-04). Que el tamaño o topping estén activos lo valida el POS.
 
 ### 7.3 Sesión de caja y regla de alcance
 
@@ -711,8 +719,8 @@ Nunca `Schedule::command()`, `Schedule::exec()`, `runInBackground()` ni llamadas
 ## 14. Pruebas
 
 - Pest + `pest-plugin-laravel`. BD de pruebas MariaDB (para validar `CHECK`, columnas generadas y bloqueos); SQLite en memoria solo para pruebas unitarias que no tocan BD.
-- `tests/Unit`: `OrderCalculator`, `DiscountAllocator`, `DiscountLimit`, `PriceResolver`, `TicketDocumentBuilder`, `EscPosTicketRenderer` (bytes esperados, ancho de 32/48 columnas), `LegacyFolioClassifier`, `LegacyToppingMapper`, enums.
-- `tests/Feature`: un archivo por caso de uso (`BranchContextTest`, `BranchManagementTest`, `BranchSeederTest`, `UserManagementTest`, `NavigationTest`, `CompleteSaleTest`, `OpenCashSessionTest`, `RecordCashMovementTest`, `ReopenCashSessionTest` (el cierre anterior queda como fila `reopened` y sobrevive a la purga de bitácora), `AdjustCashSessionTest` (el corte original no cambia), `CaptureManualSaleTest`, `IssueManualFolioBatchTest`, `ImportLegacyTest`, `BranchIsolationTest`, `LoginThrottleTest`, `UnlockLoginCommandTest`, `AdminRequiresTwoFactorTest`, `ResetPasswordCommandTest`, `TrustedDeviceTest`, `ErrorPagesTest`, `HttpsTest`, …).
+- `tests/Unit`: `Money`, `PriceQuote`, `OrderCalculator`, `DiscountAllocator`, `DiscountLimit`, `PriceResolver`, `TicketDocumentBuilder`, `EscPosTicketRenderer` (bytes esperados, ancho de 32/48 columnas), `LegacyFolioClassifier`, `LegacyToppingMapper`, enums.
+- `tests/Feature`: un archivo por caso de uso (`BranchContextTest`, `BranchManagementTest`, `BranchSeederTest`, `UserManagementTest`, `NavigationTest`, `CompleteSaleTest`, `OpenCashSessionTest`, `RecordCashMovementTest`, `ReopenCashSessionTest` (el cierre anterior queda como fila `reopened` y sobrevive a la purga de bitácora), `AdjustCashSessionTest` (el corte original no cambia), `CaptureManualSaleTest`, `IssueManualFolioBatchTest`, `ImportLegacyTest`, `ImportLegacyCatalogTest` (genera un `buza.db` de prueba en SQLite), `PriceResolverTest`, `PriceManagementTest`, `CatalogManagementTest`, `CatalogAccessTest`, `CatalogDataTest`, `BranchIsolationTest`, `LoginThrottleTest`, `UnlockLoginCommandTest`, `AdminRequiresTwoFactorTest`, `ResetPasswordCommandTest`, `TrustedDeviceTest`, `ErrorPagesTest`, `HttpsTest`, …).
 - Pruebas obligatorias de aislamiento: un staff no puede leer ni escribir ventas, cajas ni movimientos de otra sucursal. `BranchIsolationTest` ya cubre la selección (formulario y sesión manipulados) y el `BranchScope`/`BelongsToBranch` mediante el modelo de prueba `tests/Fixtures/BranchScopedRow` (sobre `branch_user`: crear tablas dentro de una prueba rompería la transacción de `RefreshDatabase` en MariaDB). Cada modelo con `BelongsToBranch` agrega sus propios casos.
 - `ImportLegacyTest` usa un `buza.db` de muestra con folios `undefined`, `NaN` y duplicados.
 - Factories para todos los modelos; estados (`->admin()`, `->staff()`, `->closed()`, `->voided()`, `->manual()`, `->legacy()`).

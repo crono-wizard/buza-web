@@ -1,7 +1,11 @@
 <?php
 
+use App\Models\Size;
+use App\Models\ToppingCategory;
 use App\Models\User;
+use Database\Seeders\ToppingCategorySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PragmaRX\Google2FA\Google2FA;
@@ -90,4 +94,24 @@ function sessionRowFor(User $user): void
 function adminUser(array $attributes = []): User
 {
     return User::factory()->admin()->withTwoFactor()->create($attributes);
+}
+
+/*
+| Catalog and prices helpers.
+*/
+
+/** The two fixed topping categories (sweet 10.00, healthy 15.00), keyed by code. */
+function toppingCategories(): Collection
+{
+    (new ToppingCategorySeeder)->run();
+
+    return ToppingCategory::all()->keyBy('code');
+}
+
+/** The legacy "Grande": none 80, sweet 105/3, healthy 115/2, mixed 115/2. */
+function grande(): Size
+{
+    return Size::factory()->withPrices([
+        'none' => ['80.00', 0], 'sweet' => ['105.00', 3], 'healthy' => ['115.00', 2], 'mixed' => ['115.00', 2],
+    ])->create(['name' => 'Grande'])->load('prices');
 }

@@ -24,6 +24,10 @@
         @if ($user->isAdmin() && $mode === \App\Enums\AppMode::Admin)
             <a href="{{ route('admin.branches.index') }}" class="{{ request()->routeIs('admin.branches.*') ? $current : $idle }}">Sucursales</a>
             <a href="{{ route('admin.users.index') }}" class="{{ request()->routeIs('admin.users.*') ? $current : $idle }}">Usuarios</a>
+            <a href="{{ route('admin.products.index') }}" class="{{ request()->routeIs('admin.products.*') ? $current : $idle }}">Productos</a>
+            <a href="{{ route('admin.sizes.index') }}" class="{{ request()->routeIs('admin.sizes.*') ? $current : $idle }}">Tamaños</a>
+            <a href="{{ route('admin.toppings.index') }}" class="{{ request()->routeIs('admin.toppings.*') ? $current : $idle }}">Toppings</a>
+            <a href="{{ route('admin.prices.edit') }}" class="{{ request()->routeIs('admin.prices.*', 'admin.branch-prices.*') ? $current : $idle }}">Precios</a>
             <a href="{{ route('branch.select') }}" class="{{ $idle }} border border-slate-300">Modo Venta</a>
         @elseif ($user->isAdmin())
             <form method="POST" action="{{ route('mode.admin') }}">
