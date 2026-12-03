@@ -42,7 +42,6 @@ class UserFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'role' => Role::Admin,
-            'email' => $attributes['email'] ?? fake()->unique()->safeEmail(),
         ]);
     }
 

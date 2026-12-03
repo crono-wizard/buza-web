@@ -32,21 +32,26 @@ it('rejects an unknown role', function () {
     insertUser(['role' => 'owner']);
 })->throws(QueryException::class);
 
-it('rejects an admin without email', function () {
-    insertUser(['role' => 'admin', 'email' => null]);
-})->throws(QueryException::class);
-
-it('accepts an admin with email and a staff user without email', function () {
+// P-30: the email is optional for every role (no password recovery by email).
+it('accepts admins and staff with or without email', function () {
     insertUser(['role' => 'admin', 'username' => 'jefe', 'email' => 'jefe@example.com']);
+    insertUser(['role' => 'admin', 'username' => 'jefa', 'email' => null]);
     insertUser(['role' => 'staff', 'username' => 'cajero', 'email' => null]);
 
-    expect(User::count())->toBe(2);
+    expect(User::count())->toBe(3);
 });
 
-it('rejects removing the email of an existing admin', function () {
+it('allows removing the email of an existing admin', function () {
     $admin = User::factory()->admin()->create();
 
     DB::table('users')->where('id', $admin->id)->update(['email' => null]);
+
+    expect($admin->fresh()->email)->toBeNull();
+});
+
+it('keeps the email unique when present', function () {
+    insertUser(['username' => 'uno', 'email' => 'mismo@example.com']);
+    insertUser(['username' => 'dos', 'email' => 'mismo@example.com']);
 })->throws(QueryException::class);
 
 it('does not mass assign security columns', function () {

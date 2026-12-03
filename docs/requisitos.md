@@ -65,7 +65,7 @@
 - **SUC-04** Sucursales iniciales: Pádel (`PAD`) y Reforma (`REF`).
 
 ### 3.3 Usuarios (USR) — admin
-- **USR-01** CRUD de usuarios: nombre, username único, email (obligatorio para admin), rol (`admin` | `staff`), activo.
+- **USR-01** CRUD de usuarios: nombre, username único, email (opcional para todos los roles, P-30), rol (`admin` | `staff`), activo.
 - **USR-02** Asignar una o varias sucursales a un usuario (muchos a muchos).
 - **USR-03** Desactivar/reactivar (baja lógica). Un admin no puede desactivarse a sí mismo ni dejar el sistema sin ningún admin activo.
 - **USR-04** Resetear contraseña (AUT-08) y resetear 2FA de otro usuario.
@@ -393,6 +393,7 @@ Formato: **HU-xx** Como *rol*, quiero *acción*, para *beneficio*. Criterios de 
 | P-19 | Ventas manuales: sesión del día abierta → suma normal; sesión cerrada → se agrega la venta sin reabrir y se genera un ajuste; sin sesión ese día → la captura crea una sesión cerrada (`origin = manual_capture`) con fondo capturado por el admin. El corte original no se sobrescribe: los totales originales y los recalculados se guardan por separado, y el corte muestra "Ajustado" con la diferencia y bitácora. Aplica también a anulaciones posteriores al cierre. | 2026-11-29 |
 | P-20 | Talonario: hoja carta, 4 notas por hoja, solo original (para la tienda), 100 folios por defecto. | 2026-11-29 |
 | P-21 | Ventas legacy con `vendor` vacío se asignan al usuario inactivo genérico `legacy-desconocido`. | 2026-11-29 |
+| P-30 | El correo es opcional para todos los roles, también para admin: sin recuperación por correo (P-14) ya no se usa para nada. Se quitó `users_admin_email_check`; `email` sigue siendo `UNIQUE` cuando existe. `buza:create-admin --email` es opcional (pregunta "Correo (opcional, Enter para omitir)"; vacío = sin correo). | 2026-12-02 |
 
 Decisiones técnicas complementarias (2026-11-29):
 - Alpine.js con build `@alpinejs/csp` para que la CSP no requiera `unsafe-eval`.
@@ -436,4 +437,3 @@ Decisiones provisionales tomadas el 2026-12-02 sin confirmación (DECISIÓN PROV
 | P-27 | HTTPS y proxies | `URL::forceHttps()` solo en producción (staging sigue el esquema de la petición). Redirección 301 en `.htaccess` que respeta `X-Forwarded-Proto` y excluye `*.localhost`, `127.0.0.1` y `/.well-known/acme-challenge/`. **No se confía en ningún proxy** hasta verificar en staging (`docs/arquitectura.md` §10.3); si hace falta, solo rangos concretos del proveedor, nunca `'*'`. |
 | P-28 | Páginas de error | Vistas propias 403, 404, 419, 429, 500, 503 y genéricas 4xx/5xx. Layout de gestión solo en `GESTION_DOMAIN`; cualquier otro host (sitio, `www`, IP directa) usa el del sitio, que nunca enlaza a la gestión. 419 en el sitio solo ofrece "Volver al inicio". Nunca se muestra el mensaje de la excepción (ni el de `abort()`). |
 | P-29 | Confiar en este dispositivo (2FA) | Propuesta implementada para revisión: 30 días fijos desde que se confía (sin renovación ni rotación del token en cada uso); una cookie por navegador (si otro usuario confía en el mismo navegador, reemplaza al anterior y su fila se borra); no se ata a user agent ni IP (solo se muestran); también se puede confiar tras usar un código de recuperación; se revoca además con la contraseña temporal asignada por un admin (`SetTemporaryPassword`); el login con dispositivo de confianza deja `success` + `trusted_device_used`; cookie `Secure` si `SESSION_SECURE_COOKIE` o producción; revocar exige confirmación reciente de la contraseña; sin tope de dispositivos por usuario; disponible para admin y staff con 2FA. |
-| P-30 | Correo obligatorio para admin | Sin la recuperación por correo, `users.email` ya no es necesario para admin. Se mantienen por ahora el `CHECK (role <> 'admin' OR email IS NOT NULL)`, la regla de USR-01 y `--email` obligatorio en `buza:create-admin` (lo más conservador: no se cambia el esquema). **Pendiente de decidir** si se vuelve opcional. |

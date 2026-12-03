@@ -273,7 +273,7 @@ Convenciones: `id` = `BIGINT UNSIGNED AUTO_INCREMENT PK`; `timestamps` = `create
 | id | BIGINT UNSIGNED | no | PK |
 | name | VARCHAR(100) | no | Nombre visible en ticket ("Atendió"). |
 | username | VARCHAR(50) | no | `UNIQUE`, minúsculas (normalizado en app). Credencial de login. |
-| email | VARCHAR(150) | sí | `UNIQUE`. Obligatorio para admin: `CHECK (role <> 'admin' OR email IS NOT NULL)`. Ya no se usa para recuperar la contraseña (P-14, 2026-12-02); si sigue siendo obligatorio está pendiente (P-30). |
+| email | VARCHAR(150) | sí | `UNIQUE` (varios `NULL` permitidos). Opcional para todos los roles (P-30): sin recuperación por correo (P-14) no se usa para autenticar. El `CHECK` que lo exigía a los admin se quitó el 2026-12-02. |
 | password | VARCHAR(255) | no | Hash bcrypt. |
 | role | VARCHAR(10) | no | `CHECK (role IN ('admin','staff'))`. |
 | is_active | BOOLEAN | no | Default 1. |
@@ -771,4 +771,4 @@ La tabla `logs` legacy no se migra (su retención de 12 meses la haría casi irr
 - `toppings`: lista legacy sin duplicados; los 7 compartidos asociados a ambas categorías.
 - `branches`: Pádel (`PAD`, serie manual `PAD-M`, papel 58) y Reforma (`REF`, serie manual `REF-M`, papel 58).
 - `settings`: claves de la sección 3.4 con sus defaults.
-- `users`: un admin creado por comando de consola (`php artisan buza:create-admin`) con contraseña y email ingresados interactivamente; **no** hay credenciales por defecto en ningún seeder (`DatabaseSeeder` no crea usuarios en ningún entorno).
+- `users`: un admin creado por comando de consola (`php artisan buza:create-admin`) con contraseña ingresada interactivamente y email opcional; **no** hay credenciales por defecto en ningún seeder (`DatabaseSeeder` no crea usuarios en ningún entorno).

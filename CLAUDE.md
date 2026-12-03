@@ -64,7 +64,7 @@ Orden obligatorio, una funcionalidad a la vez:
 
 ## Seguridad
 - Desde el inicio, no "después": autorización en servidor (Policies/Gates), CSRF, validación con FormRequest, escape en Blade (`{{ }}`; `{!! !!}` prohibido salvo justificación).
-- Rate limiting y bloqueo en login, 2FA obligatorio para admin (opcional para staff), recuperación por correo solo para admin, sesiones con expiración, HTTPS forzado, cookies `Secure`/`HttpOnly`, CSP estricta, bitácora de logins.
+- Rate limiting y bloqueo en login, 2FA obligatorio para admin (opcional para staff), sin recuperación por correo (la contraseña la restablece un admin o buza:reset-password), sesiones con expiración, HTTPS forzado, cookies `Secure`/`HttpOnly`, CSP estricta, bitácora de logins.
 - `gestion.buza.click` siempre `noindex` y bloqueado en `robots.txt`. El sitio público nunca enlaza a la gestión.
 - Optimización solo después de que funcione y esté probado.
 

@@ -41,12 +41,29 @@ it('creates an active admin with the typed password', function () {
 it('asks for the name and email when not given as options', function () {
     $this->artisan('buza:create-admin', ['username' => 'duena'])
         ->expectsQuestion('Nombre completo', 'Dueña BUZA')
-        ->expectsQuestion('Correo', 'duena@example.com')
+        ->expectsQuestion('Correo (opcional, Enter para omitir)', 'duena@example.com')
         ->expectsQuestion('Contraseña (mínimo 10 caracteres)', 'contrasena-segura')
         ->expectsQuestion('Repite la contraseña', 'contrasena-segura')
         ->assertSuccessful();
 
     expect(User::sole()->email)->toBe('duena@example.com');
+});
+
+// P-30: the email is optional.
+it('creates an admin without email when the question is skipped', function () {
+    $this->artisan('buza:create-admin', ['username' => 'duena', '--name' => 'Dueña BUZA'])
+        ->expectsQuestion('Correo (opcional, Enter para omitir)', '')
+        ->expectsQuestion('Contraseña (mínimo 10 caracteres)', 'contrasena-segura')
+        ->expectsQuestion('Repite la contraseña', 'contrasena-segura')
+        ->assertSuccessful();
+
+    expect(User::sole())->email->toBeNull()->role->toBe(Role::Admin);
+});
+
+it('creates an admin without email when the option is empty', function () {
+    createAdmin(['--email' => '  '])->assertSuccessful();
+
+    expect(User::sole()->email)->toBeNull();
 });
 
 it('sends the new admin to the two-factor setup after login', function () {

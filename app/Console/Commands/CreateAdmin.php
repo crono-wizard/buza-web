@@ -25,7 +25,7 @@ class CreateAdmin extends Command
     protected $signature = 'buza:create-admin
         {username : Nombre de usuario (minúsculas, números, punto, guion o guion bajo)}
         {--name= : Nombre completo}
-        {--email= : Correo (obligatorio para admin)}';
+        {--email= : Correo (opcional)}';
 
     protected $description = 'Crea un usuario administrador';
 
@@ -34,13 +34,13 @@ class CreateAdmin extends Command
         $input = [
             'username' => mb_strtolower(trim((string) $this->argument('username'))),
             'name' => trim((string) ($this->option('name') ?? $this->ask('Nombre completo'))),
-            'email' => mb_strtolower(trim((string) ($this->option('email') ?? $this->ask('Correo')))),
+            'email' => $this->optionalEmail(),
         ];
 
         $validator = Validator::make($input, [
             'username' => ['required', 'regex:'.self::USERNAME_PATTERN, Rule::unique('users', 'username')],
             'name' => ['required', 'string', 'max:100'],
-            'email' => ['required', 'email', 'max:150', Rule::unique('users', 'email')],
+            'email' => ['nullable', 'email', 'max:150', Rule::unique('users', 'email')],
         ]);
 
         if ($validator->fails()) {
@@ -62,6 +62,14 @@ class CreateAdmin extends Command
         $this->line('Al iniciar sesión deberá configurar la verificación en dos pasos antes de continuar.');
 
         return self::SUCCESS;
+    }
+
+    /** P-30: the email is optional; empty means none. */
+    private function optionalEmail(): ?string
+    {
+        $email = mb_strtolower(trim((string) ($this->option('email') ?? $this->ask('Correo (opcional, Enter para omitir)'))));
+
+        return $email === '' ? null : $email;
     }
 
     /**
