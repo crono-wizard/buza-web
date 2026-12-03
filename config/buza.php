@@ -32,4 +32,19 @@ return [
         'staff' => (int) env('BUZA_IDLE_STAFF', 120),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Trusted devices (AUT-03, P-29)
+    |--------------------------------------------------------------------------
+    |
+    | "Confiar en este dispositivo": after a valid two-factor code the browser
+    | skips the challenge for this many days. The password is always required.
+    |
+    */
+
+    'trusted_devices' => [
+        'days' => 30,
+        'cookie' => 'buza_trusted_device',
+    ],
+
 ];

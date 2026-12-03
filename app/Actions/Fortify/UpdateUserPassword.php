@@ -3,6 +3,7 @@
 namespace App\Actions\Fortify;
 
 use App\Models\User;
+use App\Services\Auth\TrustedDevices;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -11,6 +12,8 @@ use Laravel\Fortify\Contracts\UpdatesUserPasswords;
 class UpdateUserPassword implements UpdatesUserPasswords
 {
     use PasswordValidationRules;
+
+    public function __construct(private TrustedDevices $trustedDevices) {}
 
     /**
      * Validate and update the user's password.
@@ -32,5 +35,8 @@ class UpdateUserPassword implements UpdatesUserPasswords
             'password' => Hash::make($input['password']),
             'must_change_password' => false,
         ])->save();
+
+        // P-29: a new password requires the two-factor code again on every device.
+        $this->trustedDevices->revokeAll($user);
     }
 }

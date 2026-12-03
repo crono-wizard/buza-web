@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\LoginLog;
+use App\Models\TrustedDevice;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -24,3 +25,8 @@ Artisan::command('inspire', function () {
 Schedule::call(fn () => Artisan::call('model:prune', ['--model' => [LoginLog::class]]))
     ->name('prune-login-logs')
     ->monthly();
+
+// Expired trusted devices (P-29): ignored once expired, deleted daily.
+Schedule::call(fn () => Artisan::call('model:prune', ['--model' => [TrustedDevice::class]]))
+    ->name('prune-trusted-devices')
+    ->daily();

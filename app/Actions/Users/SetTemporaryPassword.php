@@ -3,6 +3,8 @@
 namespace App\Actions\Users;
 
 use App\Models\User;
+use App\Services\Auth\TrustedDevices;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -13,15 +15,22 @@ class SetTemporaryPassword
 {
     public const LENGTH = 14;
 
+    public function __construct(private TrustedDevices $trustedDevices) {}
+
     public function handle(User $user): string
     {
         // Letters and digits only: it is read aloud or typed on a tablet.
         $password = Str::password(self::LENGTH, symbols: false);
 
-        $user->forceFill([
-            'password' => $password,
-            'must_change_password' => true,
-        ])->save();
+        DB::transaction(function () use ($user, $password) {
+            $user->forceFill([
+                'password' => $password,
+                'must_change_password' => true,
+            ])->save();
+
+            // P-29: a reset password also resets the trust of every device.
+            $this->trustedDevices->revokeAll($user);
+        });
 
         return $password;
     }

@@ -92,6 +92,51 @@
                     </button>
                 </form>
             @endif
+
+            <section class="mt-8 border-t border-slate-200 pt-6" aria-labelledby="trusted-devices">
+                <h2 id="trusted-devices" class="text-lg font-semibold text-slate-900">Dispositivos de confianza</h2>
+                <p class="mt-1 text-sm text-slate-600">
+                    En estos navegadores no se pide el código durante 30 días. La contraseña siempre se pide.
+                </p>
+
+                @if ($trustedDevices->isEmpty())
+                    <p class="mt-4 text-base text-slate-600">No hay dispositivos de confianza.</p>
+                @else
+                    <ul class="mt-4 space-y-3">
+                        @foreach ($trustedDevices as $device)
+                            <li class="rounded-lg bg-slate-50 px-4 py-3 ring-1 ring-slate-200">
+                                <p class="text-sm font-medium break-words text-slate-900">
+                                    {{ \Illuminate\Support\Str::limit($device->user_agent ?? 'Navegador desconocido', 80) }}
+                                    @if ($device->id === $currentDeviceId)
+                                        <span class="ml-1 rounded bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-900">Este dispositivo</span>
+                                    @endif
+                                </p>
+                                <p class="mt-1 text-sm text-slate-600">
+                                    IP {{ $device->ip }} ·
+                                    Último uso: {{ $device->last_used_at?->format('d/m/Y H:i') ?? 'sin usar' }} ·
+                                    Vence: {{ $device->expires_at->format('d/m/Y') }}
+                                </p>
+                                <form method="POST" action="{{ route('trusted-devices.destroy', $device) }}" class="mt-2">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="py-2 text-sm font-semibold text-red-700 underline hover:text-red-900">
+                                        Revocar
+                                    </button>
+                                </form>
+                            </li>
+                        @endforeach
+                    </ul>
+
+                    <form method="POST" action="{{ route('trusted-devices.destroy-all') }}" class="mt-4">
+                        @csrf
+                        @method('DELETE')
+                        <button type="submit"
+                            class="w-full rounded-lg border border-red-300 bg-white px-4 py-3 text-base font-semibold text-red-700 hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500">
+                            Revocar todos
+                        </button>
+                    </form>
+                @endif
+            </section>
         @endif
 
         <div class="mt-6 text-center">

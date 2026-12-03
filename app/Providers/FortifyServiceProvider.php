@@ -4,12 +4,14 @@ namespace App\Providers;
 
 use App\Actions\Fortify\AuthenticateUser;
 use App\Actions\Fortify\DisableRememberMe;
+use App\Actions\Fortify\RedirectIfTwoFactorAuthenticatableUnlessTrusted;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UpdateUserPassword;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\Auth\TwoFactorAuthenticationController;
 use App\Http\Responses\PasswordResetLinkRequestedResponse;
 use App\Http\Responses\PasswordUpdateResponse;
+use App\Http\Responses\TwoFactorLoginResponse;
 use App\Services\Auth\LoginRateLimiter;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -19,11 +21,11 @@ use Laravel\Fortify\Actions\AttemptToAuthenticate;
 use Laravel\Fortify\Actions\CanonicalizeUsername;
 use Laravel\Fortify\Actions\EnsureLoginIsNotThrottled;
 use Laravel\Fortify\Actions\PrepareAuthenticatedSession;
-use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Contracts\PasswordUpdateResponse as PasswordUpdateResponseContract;
 use Laravel\Fortify\Contracts\RedirectsIfTwoFactorAuthenticatable;
 use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse;
+use Laravel\Fortify\Contracts\TwoFactorLoginResponse as TwoFactorLoginResponseContract;
 use Laravel\Fortify\Fortify;
 use Laravel\Fortify\Http\Controllers\PasswordResetLinkController as FortifyPasswordResetLinkController;
 use Laravel\Fortify\Http\Controllers\TwoFactorAuthenticationController as FortifyTwoFactorAuthenticationController;
@@ -45,6 +47,9 @@ class FortifyServiceProvider extends ServiceProvider
         // AUT-03: an admin cannot disable their own two-factor authentication.
         $this->app->bind(FortifyTwoFactorAuthenticationController::class, TwoFactorAuthenticationController::class);
 
+        // P-29: a valid code can also trust the device for 30 days.
+        $this->app->singleton(TwoFactorLoginResponseContract::class, TwoFactorLoginResponse::class);
+
         // P-14: password recovery answers the same for every email, with a limit per IP.
         $this->app->singleton(SuccessfulPasswordResetLinkRequestResponse::class, PasswordResetLinkRequestedResponse::class);
         $this->app->singleton(FailedPasswordResetLinkRequestResponse::class, PasswordResetLinkRequestedResponse::class);
@@ -61,7 +66,8 @@ class FortifyServiceProvider extends ServiceProvider
     {
         Fortify::updateUserPasswordsUsing(UpdateUserPassword::class);
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
-        Fortify::redirectUserForTwoFactorAuthenticationUsing(RedirectIfTwoFactorAuthenticatable::class);
+        // P-29: the challenge is skipped from a trusted device of the same user.
+        Fortify::redirectUserForTwoFactorAuthenticationUsing(RedirectIfTwoFactorAuthenticatableUnlessTrusted::class);
         Fortify::authenticateUsing(fn (Request $request) => app(AuthenticateUser::class)->handle($request));
 
         // Fortify's default login pipeline plus DisableRememberMe.

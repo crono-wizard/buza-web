@@ -28,6 +28,16 @@
                         x-bind:disabled="usingCode" :autofocus="$recovery" />
                 </div>
 
+                {{-- P-29: skips the challenge on this browser for 30 days; the password is always asked. --}}
+                <div>
+                    <label class="flex items-start gap-3 text-base text-slate-700">
+                        <input type="checkbox" name="remember_device" value="1"
+                            class="mt-1 size-5 rounded border-slate-300 text-buza-blue focus:ring-buza-blue">
+                        <span>Confiar en este dispositivo 30 días</span>
+                    </label>
+                    <p class="mt-1 pl-8 text-sm text-slate-500">No la marques en equipos compartidos.</p>
+                </div>
+
                 <x-form.button>Verificar</x-form.button>
             </form>
 

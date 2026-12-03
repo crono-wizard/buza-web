@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Auth\TrustedDeviceController;
 use App\Http\Controllers\Auth\TwoFactorSetupController;
 use App\Http\Controllers\RobotsController;
 use Illuminate\Support\Facades\Route;
@@ -27,4 +28,13 @@ Route::middleware(['auth', 'gestion.session'])->group(function () {
     Route::get('/seguridad/2fa', TwoFactorSetupController::class)
         ->middleware('password.confirm')
         ->name('two-factor.setup');
+
+    // Trusted devices for the two-factor challenge (P-29), listed on /seguridad/2fa.
+    Route::middleware('password.confirm')->group(function () {
+        Route::delete('/seguridad/dispositivos', [TrustedDeviceController::class, 'destroyAll'])
+            ->name('trusted-devices.destroy-all');
+        Route::delete('/seguridad/dispositivos/{trustedDevice}', [TrustedDeviceController::class, 'destroy'])
+            ->middleware('can:delete,trustedDevice')
+            ->name('trusted-devices.destroy');
+    });
 });

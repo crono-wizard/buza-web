@@ -5,6 +5,7 @@ namespace App\Actions\Users;
 use App\Enums\LoginEvent;
 use App\Models\User;
 use App\Services\Auth\LoginLogger;
+use App\Services\Auth\TrustedDevices;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Fortify\Actions\DisableTwoFactorAuthentication;
@@ -22,12 +23,16 @@ class ResetTwoFactor
     public function __construct(
         private DisableTwoFactorAuthentication $disable,
         private LoginLogger $logger,
+        private TrustedDevices $trustedDevices,
     ) {}
 
     public function handle(User $user, string $source, ?string $ip = null): void
     {
         DB::transaction(function () use ($user, $source, $ip) {
             ($this->disable)($user);
+
+            // Explicit: the disable event only fires when there was a secret.
+            $this->trustedDevices->revokeAll($user);
 
             $user->forceFill(['remember_token' => Str::random(60)])->save();
 

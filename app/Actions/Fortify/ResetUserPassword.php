@@ -3,6 +3,7 @@
 namespace App\Actions\Fortify;
 
 use App\Models\User;
+use App\Services\Auth\TrustedDevices;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -16,6 +17,8 @@ use Laravel\Fortify\Contracts\ResetsUserPasswords;
 class ResetUserPassword implements ResetsUserPasswords
 {
     use PasswordValidationRules;
+
+    public function __construct(private TrustedDevices $trustedDevices) {}
 
     /**
      * @param  array<string, string>  $input
@@ -46,6 +49,9 @@ class ResetUserPassword implements ResetsUserPasswords
 
             // Whoever knew the old password loses any open session.
             DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
+
+            // P-29: and every trusted device asks for the two-factor code again.
+            $this->trustedDevices->revokeAll($user);
         });
     }
 }

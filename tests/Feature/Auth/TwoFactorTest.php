@@ -4,39 +4,18 @@ use App\Enums\LoginEvent;
 use App\Models\LoginLog;
 use App\Models\User;
 use Laravel\Fortify\Fortify;
-use PragmaRX\Google2FA\Google2FA;
 
 /*
  * AUT-03: TOTP two-factor, mandatory for admin and optional for staff.
  */
 
-const TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
-
 beforeEach(function () {
     config(['auth.timebox_duration' => 0]);
 });
 
-/** Acts as the user with a recently confirmed password (Fortify's two-factor routes require it). */
-function actingWithConfirmedPassword(User $user)
-{
-    return test()->actingAs($user)->withSession(['auth.password_confirmed_at' => time()]);
-}
-
-function currentOtp(string $secret = TOTP_SECRET): string
-{
-    return (new Google2FA)->getCurrentOtp($secret);
-}
-
 function decryptedSecret(User $user): string
 {
     return Fortify::currentEncrypter()->decrypt($user->fresh()->two_factor_secret);
-}
-
-/** Logs in with the password and leaves the user at the two-factor challenge. */
-function startChallenge(string $username)
-{
-    return test()->post(gestion('/login'), ['username' => $username, 'password' => 'contrasena-segura'])
-        ->assertRedirect(gestion('/two-factor-challenge'));
 }
 
 describe('mandatory for admins', function () {
