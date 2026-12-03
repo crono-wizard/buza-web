@@ -23,6 +23,7 @@ erDiagram
     branches ||--o{ branch_user : ""
     users ||--o{ branch_user : ""
     users ||--o{ login_logs : ""
+    users ||--o{ trusted_devices : ""
     branches ||--o{ login_logs : ""
     users ||--o{ activity_logs : ""
 
@@ -205,6 +206,12 @@ erDiagram
         varchar event
         varchar ip
     }
+    trusted_devices {
+        bigint id PK
+        bigint user_id FK
+        char token_hash UK
+        datetime expires_at
+    }
     activity_logs {
         bigint id PK
         bigint user_id FK
@@ -299,13 +306,30 @@ Los admin no necesitan filas aquí: en modo Venta pueden elegir cualquier sucurs
 | user_id | BIGINT UNSIGNED | sí | FK `users` `ON DELETE SET NULL`. Nulo si el username no existe. |
 | username | VARCHAR(50) | no | Lo que se tecleó. |
 | branch_id | BIGINT UNSIGNED | sí | FK `branches` `ON DELETE SET NULL`. Sucursal elegida (se actualiza al elegirla). |
-| event | VARCHAR(20) | no | `CHECK (event IN ('success','failed','locked','two_factor_failed','two_factor_reset','logout','password_reset'))`. `two_factor_reset`: reset del 2FA por consola (`buza:reset-2fa`) o, más adelante, por un admin (USR-04). |
+| event | VARCHAR(20) | no | `CHECK (event IN ('success','failed','locked','two_factor_failed','two_factor_reset','trusted_device_used','logout','password_reset'))`. `two_factor_reset`: reset del 2FA por consola (`buza:reset-2fa`) o, más adelante, por un admin (USR-04). `trusted_device_used`: login que omitió el reto 2FA con un dispositivo de confianza (va junto a su fila `success`; P-29). |
 | ip | VARCHAR(45) | no | IPv4/IPv6. |
 | user_agent | VARCHAR(255) | sí | Truncado. |
 | created_at | DATETIME | no | |
 
 Índices: `INDEX(user_id, created_at)`, `INDEX(created_at)`, `INDEX(ip, created_at)`. Retención 12 meses (purga mensual) con `model:prune` (`LoginLog` es `MassPrunable`).
 `branch_id` se agrega con su FK en el módulo de sucursales (AUT-04); la tabla se creó en el módulo de autenticación sin esa columna.
+
+#### `trusted_devices`
+Navegadores en los que un usuario marcó "Confiar en este dispositivo 30 días" en el reto 2FA (AUT-03, P-29, provisional). El token vive en una cookie cifrada del navegador; aquí solo su hash.
+
+| Columna | Tipo | Nulo | Notas |
+|---|---|---|---|
+| id | BIGINT UNSIGNED | no | PK |
+| user_id | BIGINT UNSIGNED | no | FK `users` `ON DELETE CASCADE` |
+| token_hash | CHAR(64) | no | `UNIQUE`. SHA-256 (hex) del token aleatorio de 64 caracteres. El token nunca se guarda. |
+| user_agent | VARCHAR(255) | sí | Truncado. Solo para mostrarlo en `/seguridad/2fa`; no se valida. |
+| ip | VARCHAR(45) | no | IP al confiar. Solo informativa. |
+| last_used_at | DATETIME | sí | Último login que omitió el reto con este dispositivo. |
+| expires_at | DATETIME | no | Al confiar + 30 días (`buza.trusted_devices.days`); no se renueva con el uso. |
+| timestamps | | | |
+
+Índices: `UNIQUE(token_hash)`, `INDEX(user_id)` (de la FK), `INDEX(expires_at)`.
+Un dispositivo sirve solo si `user_id` es el del usuario que inicia sesión y `expires_at > now()`. Se borran todos los de un usuario al cambiar o restablecer su contraseña (incluida la temporal), al resetear o desactivar su 2FA y al desactivarlo. Los vencidos se purgan a diario (`model:prune`, `TrustedDevice` es `MassPrunable`).
 
 #### `activity_logs`
 | Columna | Tipo | Nulo | Notas |

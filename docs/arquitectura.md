@@ -63,12 +63,13 @@ app/
   Enums/             Role, AppMode, ToppingMode, PaymentMethod, DiscountType, SaleStatus, PrintType,
                      PrintDriver, CashMovementType, CashSessionOrigin, LoginEvent
   Events/            SaleCompleted, SaleVoided, CashSessionOpened, CashSessionClosed
-  Listeners/         (vacío al inicio; futuro: DecrementStockOnSaleCompleted, RestoreStockOnSaleVoided)
+  Listeners/         RecordAuthenticationEvents, ClearLoginThrottle, RevokeTrustedDevicesOnTwoFactorDisabled;
+                     futuro: DecrementStockOnSaleCompleted, RestoreStockOnSaleVoided
   Http/
     Controllers/
       RobotsController  robots.txt de ambos dominios
       Auth/          Pantallas y reemplazos de Fortify: TwoFactorSetupController, TwoFactorAuthenticationController,
-                     PasswordResetLinkController
+                     PasswordResetLinkController, TrustedDeviceController
       Site/          HomeController, ProductController, BranchController, GalleryController, AboutController
       Gestion/
         Auth/        BranchSelectionController, ModeController, ForcedPasswordChangeController
@@ -85,8 +86,9 @@ app/
   Models/
     Concerns/        BelongsToBranch (trait: scope + asignación de branch_id)
     Scopes/          BranchScope
-  Policies/          SalePolicy, CashSessionPolicy, CashMovementPolicy, BranchPolicy, UserPolicy, …
+  Policies/          TrustedDevicePolicy, SalePolicy, CashSessionPolicy, CashMovementPolicy, BranchPolicy, UserPolicy, …
   Services/
+    Auth/            LoginLogger, LoginRateLimiter, TrustedDevices
     Branches/        BranchContext (sucursal activa + modo; singleton por request)
     Pricing/         PriceResolver, OrderCalculator, DiscountAllocator, DiscountLimit
     Sales/           FolioGenerator, ManualFolioGenerator
@@ -97,7 +99,7 @@ app/
     Legacy/          LegacyImporter, LegacyFolioClassifier, LegacyToppingMapper
     Reports/         RevenueReport, ProductMixReport, DiscountReport
     Images/          ImageProcessor
-    Audit/           ActivityLogger, LoginLogger
+    Audit/           ActivityLogger
   Providers/         AppServiceProvider (bindings: CashSessionScope, BranchContext), FortifyServiceProvider
 bootstrap/app.php    Registro de rutas por dominio y middleware
 config/buza.php      Dominios, regla de caja, tiempos de inactividad, tamaños de imagen, ticket
@@ -112,6 +114,7 @@ resources/
   views/
     layouts/         site.blade.php, gestion.blade.php, ticket.blade.php
     components/      Componentes Blade reutilizables
+    errors/          layout + 403, 404, 419, 429, 500, 503, 4xx, 5xx (layout según dominio, §10)
     site/            home, products, branches, gallery, about
     gestion/
       auth/          login, forgot-password, reset-password, two-factor-challenge, two-factor-setup,
@@ -188,8 +191,10 @@ Middleware global (ambos dominios, incluidos `/up`, errores y 404), registrado c
 | GET/POST | `/recuperar` | `password.request` / `password.email` | `guest`; broker `admins` (solo admin activo); respuesta idéntica siempre; límite por IP (5 cada 15 min) en `App\Http\Controllers\Auth\PasswordResetLinkController` y por cuenta (60 s) en el broker |
 | GET | `/restablecer/{token}` | `password.reset` | `guest` |
 | POST | `/restablecer` | `password.update` | `guest` |
-| GET/POST | `/two-factor-challenge` | `two-factor.login` / `two-factor.login.store` | `guest`, throttle `two-factor` (5/min por usuario retado; al pasarlo, vuelve al reto con `auth.throttle`) |
-| GET | `/seguridad/2fa` | `two-factor.setup` | `auth`, `gestion.session`, `password.confirm` (obligatoria para admin, opcional para staff) |
+| GET/POST | `/two-factor-challenge` | `two-factor.login` / `two-factor.login.store` | `guest`, throttle `two-factor` (5/min por usuario retado; al pasarlo, vuelve al reto con `auth.throttle`). Casilla `remember_device` "Confiar en este dispositivo 30 días" (§10, P-29) |
+| GET | `/seguridad/2fa` | `two-factor.setup` | `auth`, `gestion.session`, `password.confirm` (obligatoria para admin, opcional para staff). Incluye la lista de dispositivos de confianza |
+| DELETE | `/seguridad/dispositivos/{trustedDevice}` | `trusted-devices.destroy` | `auth`, `gestion.session`, `password.confirm`, `can:delete,trustedDevice` (`TrustedDevicePolicy`: solo los propios; ajeno → 403) |
+| DELETE | `/seguridad/dispositivos` | `trusted-devices.destroy-all` | `auth`, `gestion.session`, `password.confirm` (revoca todos los del usuario) |
 | GET/POST | `/user/confirm-password` | `password.confirm` / `password.confirm.store` | `auth` (Fortify; vista propia) |
 | POST/DELETE | `/user/two-factor-authentication`, `/user/confirmed-two-factor-authentication`, `POST /user/two-factor-recovery-codes` | (Fortify) | `auth`, `password.confirm`. `DELETE` (desactivar) exige el gate `disable-own-two-factor`: 403 para admin |
 | GET | `/contrasena` | `password.change` | `auth`, `gestion.session` (vista; el formulario envía a `PUT /user/password` de Fortify, `user-password.update`) |
@@ -412,16 +417,18 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 |---|---|
 | Login, rate limit, bloqueo | Laravel Fortify con login por `username` (normalizado a minúsculas), sin registro público y solo en el dominio de gestión. `AuthenticateUser` rechaza usuarios inactivos con el mismo mensaje genérico. Sin "recordarme" (`DisableRememberMe` en el pipeline de login). AUT-02 con `App\Services\Auth\LoginRateLimiter`, que reemplaza al limitador de Fortify (ver 10.2). |
 | 2FA | Fortify TOTP (con confirmación por código) + 8 códigos de recuperación de un solo uso. Obligatorio para admin (middleware `RequireTwoFactorForAdmins`, último de `gestion.session`, redirige a `/seguridad/2fa` si `two_factor_confirmed_at` es nulo); opcional para staff. `/seguridad/2fa` pide confirmar la contraseña y muestra el QR como data URI (`img-src data:`) y la clave manual; los códigos de recuperación se muestran una sola vez, al confirmar o al regenerar. Un admin no puede desactivar su propio 2FA: el controlador de Fortify se reemplaza en el contenedor por `App\Http\Controllers\Auth\TwoFactorAuthenticationController`, que exige el gate `disable-own-two-factor` (la regla no va en la Action `DisableTwoFactorAuthentication` porque USR-04 la reutiliza para resetear el 2FA de otro usuario). Reto fallido → `two_factor_failed` en `login_logs`. |
+| Dispositivos de confianza (P-29, provisional) | Casilla "Confiar en este dispositivo 30 días" en el reto. Con un código válido (TOTP o de recuperación), `App\Http\Responses\TwoFactorLoginResponse` (ligada al contrato de Fortify) llama a `App\Services\Auth\TrustedDevices::trust()`: token aleatorio de 64 caracteres; en `trusted_devices` solo su SHA-256; en el navegador la cookie `buza_trusted_device` (cifrada y autenticada por `EncryptCookies`, `HttpOnly`, `SameSite=Lax`, `Secure` si `SESSION_SECURE_COOKIE` o producción, host-only → solo el dominio de gestión, 30 días). Una cookie por navegador: confiar de nuevo (cualquier usuario) reemplaza y borra el token anterior. En el login, `App\Actions\Fortify\RedirectIfTwoFactorAuthenticatableUnlessTrusted` (en lugar del paso de Fortify) valida siempre la contraseña; si el usuario tiene 2FA confirmado y la cookie corresponde a un dispositivo **suyo** y vigente, omite el reto; al terminar el login marca `last_used_at` y registra `trusted_device_used` (además de `success`). Vencimiento fijo (no se renueva con el uso); UA e IP solo se muestran, no se validan. Revocación de todos los del usuario (`TrustedDevices::revokeAll`) en `UpdateUserPassword`, `ResetUserPassword`, `SetTemporaryPassword`, `ResetTwoFactor` (`buza:reset-2fa`), `DeactivateUser` y el listener `RevokeTrustedDevicesOnTwoFactorDisabled` (evento `TwoFactorAuthenticationDisabled`). En `/seguridad/2fa`: lista (navegador, IP, último uso, vencimiento, "Este dispositivo"), "Revocar" por fila y "Revocar todos"; revocar el actual borra la cookie. Purga diaria de vencidos (`prune-trusted-devices`, `model:prune` en proceso). |
 | Recuperación de contraseña | Fortify `resetPasswords` con el broker `admins` (`fortify.passwords`), cuyo proveedor `active_admins` (`AppServiceProvider`) solo encuentra usuarios `role = admin` y `is_active = 1`: el staff nunca recibe ni puede usar un token. Las respuestas de éxito y fallo de `/recuperar` son la misma (`PasswordResetLinkRequestedResponse`), el correo se envía con `defer()` tras la respuesta (el tiempo de respuesta no revela si el correo es de un admin) y los estados `passwords.token`/`passwords.user` comparten mensaje. `ResetUserPassword` exige mínimo 10, confirmación y que sea distinta de la actual; pone `must_change_password = 0` y borra las sesiones del usuario. El 2FA se sigue pidiendo después. Correo en español (`lang/es.json`). SMTP de Hostinger. |
 | Contraseña temporal | `must_change_password` + middleware `EnsurePasswordChanged`. El cambio (Fortify `UpdateUserPassword`) exige la contraseña actual, mínimo 10 caracteres, confirmación y que sea distinta de la actual; al guardar pone `must_change_password = 0` y redirige al inicio. |
 | Sesiones | `SESSION_DRIVER=database`; expiración por `SESSION_LIFETIME` + inactividad por rol en `EnforceIdleTimeout` (`buza.idle_timeout`, marca `auth.last_activity_at` en la sesión; cada petición autenticada cuenta como actividad; al vencer cierra sesión, invalida y redirige al login con aviso). `SESSION_LIFETIME` debe ser ≥ al mayor tiempo de inactividad. `session()->regenerate()` en login y al cambiar de modo. `DeactivateUser` pone `is_active = 0`, rota `remember_token` y borra sus filas en `sessions`; `EnsureUserIsActive` cierra la sesión en la siguiente petición si aun así quedara una. |
 | Cookies | `SESSION_SECURE_COOKIE=true`, `http_only=true`, `same_site=lax`, `SESSION_DOMAIN=null` (host-only). |
-| HTTPS | Redirección en `.htaccess` + `URL::forceScheme('https')` fuera de local + HSTS. |
+| HTTPS | Redirección 301 en `public/.htaccess` si `%{HTTPS}` no es `on` y `X-Forwarded-Proto` no es `https` (excepto hosts `*.localhost`/`127.0.0.1` y `/.well-known/acme-challenge/`; `php artisan serve` no lee `.htaccess`) + `URL::forceHttps()` **solo en producción** (`AppServiceProvider`) + HSTS. Proxies de confianza: ninguno (ver 10.3). |
 | Cabeceras | Middleware global `SecurityHeaders`: HSTS `max-age=31536000` solo en peticiones HTTPS (sin `includeSubDomains` ni `preload`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, CSP (10.1). |
 | No indexar gestión | Middleware global `NoIndex` (`X-Robots-Tag: noindex, nofollow` en la gestión siempre y en ambos dominios fuera de producción), meta en el layout de gestión, `robots.txt` por ruta. |
 | Recuperación de 2FA | `php artisan buza:reset-2fa {username} [--temp-password]`, solo por consola (SSH): muestra el usuario, pide confirmación (sin interacción no hace nada), quita secreto/códigos/confirmación, rota `remember_token`, borra sus sesiones y registra `two_factor_reset` en `login_logs` (`user_agent = 'consola: buza:reset-2fa'`). Con `--temp-password` asigna una contraseña temporal de 14 caracteres (letras y números) mostrada una vez y `must_change_password = 1`. Un admin vuelve a configurar el 2FA al entrar. La lógica está en `App\Actions\Users\ResetTwoFactor`, que reutilizará USR-04. |
 | Primer admin | `php artisan buza:create-admin {username} [--name=] [--email=]`: nombre y correo por opción o pregunta; la contraseña solo se teclea de forma interactiva (oculta y con confirmación), nunca como argumento. Username: `^[a-z0-9._-]{3,50}$`. Crea admin activo sin contraseña temporal; al entrar debe configurar el 2FA. Los seeders no crean usuarios. |
-| Bitácora de logins | Listeners de eventos de auth (`Login`, `Failed`, `Lockout`, `Logout`, `PasswordReset`) → `LoginLogger`. |
+| Bitácora de logins | Listeners de eventos de auth (`Login`, `Failed`, `Lockout`, `Logout`, `PasswordReset`) → `LoginLogger`. `two_factor_reset` lo registra `ResetTwoFactor`; `trusted_device_used`, el paso de login que omite el reto con un dispositivo de confianza. |
+| Páginas de error | Vistas propias en `resources/views/errors` (403, 404, 419, 429, 500, 503 y los genéricos `4xx`/`5xx`), todas sobre `errors/layout`, en español, sin detalles técnicos (nunca el mensaje de la excepción) y sin código inline (cumplen la CSP con el CSS de Vite). Un view composer en `AppServiceProvider` elige el layout: el de gestión solo si el host es `GESTION_DOMAIN`; cualquier otro host (sitio, `www`, IP) usa el del sitio (azul BUZA y logo) y nunca enlaza a la gestión. 419 en gestión ofrece "Volver a iniciar sesión"; 429 muestra `auth.throttle`. Con `APP_DEBUG=true` (solo local) los 5xx siguen mostrando la página de depuración. |
 | Aislamiento por sucursal | `BranchScope` + Policies + revalidación de sucursal en cada request. |
 | Auditoría | `ActivityLogger::log($action, $subject, $properties)` llamado desde Actions. |
 
@@ -430,7 +437,7 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 - Consecuencia de diseño: los atributos Alpine en Blade solo referencian **propiedades y métodos** de componentes registrados con `Alpine.data()` en `resources/js/components/*`. Nada de expresiones JS inline (`x-on:click="count++"`, operadores, llamadas con lógica): se escribe `x-on:click="increment"` y la lógica vive en el componente.
 - Los datos iniciales de un componente se pasan por atributos `data-*` o un `<script type="application/json">` leído por el componente (no ejecutable), nunca con `<script>` inline.
 - CSP base (ambos dominios): `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'`.
-- Excepciones implementadas: en local con `npm run dev` se agrega el origen del servidor de Vite (y `ws:`) y `style-src 'unsafe-inline'` para los estilos que inyecta; la página de depuración de errores 5xx (solo con `APP_DEBUG`) se envía sin CSP. Las vistas de error por defecto de Laravel usan `<style>` inline y se ven sin estilos con la CSP: se reemplazarán por vistas propias en `resources/views/errors`. Ajustes previstos: iframe de mapas de Google en el sitio público (`frame-src https://www.google.com`), `connect-src wss://localhost.qz.io:8181` cuando llegue QZ Tray. La URL `intent:base64,…#Intent;scheme=rawbt;…` de RawBT es navegación, no requiere excepción de CSP.
+- Excepciones implementadas: en local con `npm run dev` se agrega el origen del servidor de Vite (y `ws:`) y `style-src 'unsafe-inline'` para los estilos que inyecta; la página de depuración de errores 5xx (solo con `APP_DEBUG`) se envía sin CSP. Las vistas de error por defecto de Laravel usan `<style>` inline: se reemplazaron por vistas propias en `resources/views/errors` (fila "Páginas de error" de §10). Ajustes previstos: iframe de mapas de Google en el sitio público (`frame-src https://www.google.com`), `connect-src wss://localhost.qz.io:8181` cuando llegue QZ Tray. La URL `intent:base64,…#Intent;scheme=rawbt;…` de RawBT es navegación, no requiere excepción de CSP.
 - Tailwind genera CSS estático vía Vite: no hay estilos inline que requieran `unsafe-inline` (evitar atributos `style=`; usar clases).
 
 ### 10.2 Bloqueo de login (AUT-02) e IP compartida
@@ -446,8 +453,22 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 - 20 fallos en un minuto desde una sucursal (sumando todos sus dispositivos y usuarios) bloquean el login de **toda la sucursal** durante 15 minutos, incluidos usuarios que no se equivocaron. Puede provocarlo un error repetido de varias personas o un dispositivo con una contraseña guardada incorrecta reintentando.
 - Mitigaciones: solo cuentan fallos; el éxito limpia el contador usuario+IP; el límite por usuario+IP (5) suele activarse antes que el de IP; `buza:unlock` por SSH para desbloquear de inmediato; la bitácora de accesos permite ver qué usuario/dispositivo provocó el bloqueo.
 - Las sesiones ya abiertas no se ven afectadas: el bloqueo solo impide **nuevos** logins.
-- **Verificar en staging que `request()->ip()` es la IP real del cliente.** Si Hostinger (o un CDN/proxy delante) entrega la IP del proxy, todas las sucursales compartirían una sola IP y el límite de 20 sería global; en ese caso se configura `trustProxies` con los rangos del proxy antes de producción.
+- **Verificar en staging que `request()->ip()` es la IP real del cliente** (procedimiento en §10.3). Si Hostinger (o un CDN/proxy delante) entrega la IP del proxy, todas las sucursales compartirían una sola IP y el límite de 20 sería global; en ese caso se configura `trustProxies` con los rangos del proxy antes de producción.
 - Si el bloqueo por IP resulta disruptivo en la operación, la alternativa a evaluar es subir el límite por IP o excluir IPs fijas de sucursal (configurable), no eliminarlo.
+
+### 10.3 HTTPS, proxies e IP real
+
+**Estado actual**
+- `public/.htaccess` redirige `http → https` (301) cuando ni `%{HTTPS}` es `on` ni `X-Forwarded-Proto` es `https`. Esa cabecera la puede mandar cualquier cliente; si la falsea solo evita su propia redirección (la app no la cree: ver abajo) y HSTS la vuelve irrelevante tras la primera visita.
+- `URL::forceHttps()` solo en producción: allí todas las URLs generadas son `https` aunque Laravel no detecte el esquema. En staging las URLs siguen el esquema de la petición.
+- **Proxies de confianza: ninguno** (default de Laravel; comentario en `bootstrap/app.php`). Laravel ignora `X-Forwarded-For`/`X-Forwarded-Proto` (prueba en `tests/Feature/HttpsTest.php`). Nunca se configura `trustProxies(at: '*')`: cualquiera podría falsear su IP y saltarse el bloqueo por IP de AUT-02 y ensuciar `login_logs`.
+
+**Qué verificar en staging (y repetir en producción tras el primer deploy)**
+1. Redirección: `curl -sI http://gestion-dev.buza.click/login` → un solo `301` con `Location: https://gestion-dev.buza.click/login`. Si hay bucle de redirecciones, el proxy de Hostinger termina TLS sin enviar `X-Forwarded-Proto`: revisar con soporte qué cabecera envía.
+2. Esquema visto por Laravel: `curl -sI https://gestion-dev.buza.click/login` debe traer `Strict-Transport-Security` (`SecurityHeaders` solo la envía si `request()->isSecure()`), y en el HTML del login el `action` del formulario debe empezar con `https://`. Si falta HSTS, Laravel recibe la petición como `http` desde un proxy.
+3. IP real: iniciar sesión y comparar la `ip` de la fila nueva en `login_logs` con la IP pública del equipo (un servicio de "cuál es mi IP"). Repetir desde otra red (datos del celular). Deben coincidir y ser distintas entre sí; si ambas salen iguales o son de un rango privado/del proveedor, hay un proxy o CDN delante.
+4. Si 2 o 3 fallan: obtener de Hostinger los rangos de IP de su proxy/CDN y configurar `$middleware->trustProxies(at: [rangos])` en `bootstrap/app.php` (con `headers` limitados a `X-Forwarded-For`, `-Proto`, `-Host`, `-Port`); volver a verificar 1–3 y agregar una prueba con esos rangos. Hacerlo antes de producción.
+5. Mientras tanto, no activar el CDN de Hostinger sin repetir esta verificación.
 
 ## 11. Configuración y entornos
 
@@ -463,6 +484,7 @@ return [
         'admin' => (int) env('BUZA_IDLE_ADMIN', 30),
         'staff' => (int) env('BUZA_IDLE_STAFF', 120),
     ],
+    'trusted_devices' => ['days' => 30, 'cookie' => 'buza_trusted_device'],
     'ticket' => [
         'paper' => [
             58 => ['dots' => 384, 'columns' => 32, 'printable_mm' => 48],
@@ -682,7 +704,7 @@ Nunca `Schedule::command()`, `Schedule::exec()`, `runInBackground()` ni llamadas
 
 - Pest + `pest-plugin-laravel`. BD de pruebas MariaDB (para validar `CHECK`, columnas generadas y bloqueos); SQLite en memoria solo para pruebas unitarias que no tocan BD.
 - `tests/Unit`: `OrderCalculator`, `DiscountAllocator`, `DiscountLimit`, `PriceResolver`, `TicketDocumentBuilder`, `EscPosTicketRenderer` (bytes esperados, ancho de 32/48 columnas), `LegacyFolioClassifier`, `LegacyToppingMapper`, enums.
-- `tests/Feature`: un archivo por caso de uso (`CompleteSaleTest`, `OpenCashSessionTest`, `RecordCashMovementTest`, `ReopenCashSessionTest` (el cierre anterior queda como fila `reopened` y sobrevive a la purga de bitácora), `AdjustCashSessionTest` (el corte original no cambia), `CaptureManualSaleTest`, `IssueManualFolioBatchTest`, `ImportLegacyTest`, `BranchIsolationTest`, `LoginThrottleTest`, `UnlockLoginCommandTest`, `AdminRequiresTwoFactorTest`, `AdminPasswordResetTest`, …).
+- `tests/Feature`: un archivo por caso de uso (`CompleteSaleTest`, `OpenCashSessionTest`, `RecordCashMovementTest`, `ReopenCashSessionTest` (el cierre anterior queda como fila `reopened` y sobrevive a la purga de bitácora), `AdjustCashSessionTest` (el corte original no cambia), `CaptureManualSaleTest`, `IssueManualFolioBatchTest`, `ImportLegacyTest`, `BranchIsolationTest`, `LoginThrottleTest`, `UnlockLoginCommandTest`, `AdminRequiresTwoFactorTest`, `AdminPasswordResetTest`, `TrustedDeviceTest`, `ErrorPagesTest`, `HttpsTest`, …).
 - Pruebas obligatorias de aislamiento: un staff no puede leer ni escribir ventas, cajas ni movimientos de otra sucursal.
 - `ImportLegacyTest` usa un `buza.db` de muestra con folios `undefined`, `NaN` y duplicados.
 - Factories para todos los modelos; estados (`->admin()`, `->staff()`, `->closed()`, `->voided()`, `->manual()`, `->legacy()`).

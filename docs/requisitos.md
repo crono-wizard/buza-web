@@ -48,7 +48,7 @@
 ### 3.1 Autenticación y sesión (AUT)
 - **AUT-01** Login por nombre de usuario y contraseña en `gestion.buza.click`.
 - **AUT-02** Rate limiting: máximo 5 intentos **fallidos** por minuto por combinación usuario+IP y 20 por IP; al alcanzar el límite, bloqueo temporal de 15 minutos con mensaje genérico. Los logins exitosos no cuentan y limpian el contador usuario+IP (nunca el de IP). El comando `buza:unlock {ip|username}` quita un bloqueo.
-- **AUT-03** 2FA TOTP obligatorio para rol `admin`: un admin sin 2FA confirmado solo puede acceder a la pantalla de configuración de 2FA. Se entregan códigos de recuperación. Para `staff` el 2FA es opcional (lo activa el propio usuario).
+- **AUT-03** 2FA TOTP obligatorio para rol `admin`: un admin sin 2FA confirmado solo puede acceder a la pantalla de configuración de 2FA. Se entregan códigos de recuperación. Para `staff` el 2FA es opcional (lo activa el propio usuario). En el reto, el usuario puede marcar "Confiar en este dispositivo 30 días": en ese navegador no se le vuelve a pedir el código durante 30 días (la contraseña siempre); puede revocar sus dispositivos en `/seguridad/2fa` (P-29, provisional).
 - **AUT-04** Tras autenticar: si el usuario tiene una sola sucursal asignada, entra directo con ella como activa; si tiene varias, elige sucursal; si no tiene ninguna y es staff, se rechaza el acceso con mensaje.
 - **AUT-05** El admin entra por defecto en modo Administración (no requiere sucursal activa). Puede cambiar a modo Venta eligiendo sucursal.
 - **AUT-06** Expiración de sesión por inactividad (120 min staff, 30 min admin; configurable) y cierre de sesión manual. Sesiones almacenadas en base de datos (`SESSION_DRIVER=database`).
@@ -199,7 +199,7 @@
 - **RNF-06** Dispositivos soportados para la gestión: PC con Windows (Chrome/Edge) y tablet Android (Chrome). iPad/iOS fuera de alcance para impresión.
 
 ### 4.2 Seguridad
-- **RNF-07** HTTPS forzado (redirección + HSTS en producción).
+- **RNF-07** HTTPS forzado (redirección en `.htaccess` + URLs `https` forzadas en producción + HSTS en toda respuesta HTTPS). Verificación de proxy e IP real en staging antes de producción (`docs/arquitectura.md` §10.3).
 - **RNF-08** Cookies `Secure`, `HttpOnly`, `SameSite=Lax`; cookie de sesión limitada al dominio de gestión.
 - **RNF-09** Contraseñas con el hasher por defecto de Laravel (bcrypt).
 - **RNF-10** CSRF en todos los formularios; escape de salida por defecto en Blade.
@@ -248,6 +248,7 @@ Formato: **HU-xx** Como *rol*, quiero *acción*, para *beneficio*. Criterios de 
 - CA1: sin 2FA configurado solo veo la pantalla de configuración.
 - CA2: con 2FA configurado se pide código tras la contraseña.
 - CA3: puedo usar un código de recuperación una sola vez.
+- CA4 (P-29, provisional): si marco "Confiar en este dispositivo 30 días", en ese navegador no se me pide el código durante 30 días; se pide de nuevo si cambio o restablezco la contraseña, si se resetea o desactiva mi 2FA, si se me desactiva o si revoco el dispositivo.
 
 **HU-03** Como admin, quiero cambiar entre modo Administración y modo Venta, para operar una caja cuando falte personal.
 - CA1: al cambiar a Venta elijo sucursal y veo el POS de esa sucursal.
@@ -420,3 +421,11 @@ Decisiones provisionales tomadas el 2026-12-01 sin confirmación, aplicadas con 
 | P-24 | `buza:create-admin` | La contraseña la teclea quien ejecuta el comando (oculta, con confirmación), como dice `modelo-datos.md` §7, y no es temporal. Username `^[a-z0-9._-]{3,50}$` (la regla definitiva llega con USR-01). `DatabaseSeeder` ya no crea el usuario de prueba de Laravel. |
 | P-25 | Cabeceras | `SecurityHeaders` y `NoIndex` son globales (ambos dominios, también `/up` y errores). El sitio usa la misma CSP que la gestión más `object-src 'none'`. HSTS de 1 año sin `includeSubDomains` ni `preload`. |
 | P-26 | Indexación fuera de producción | Fuera de producción ambos dominios llevan `X-Robots-Tag: noindex` y `robots.txt` con `Disallow: /`. Se eliminó `public/robots.txt` estático. |
+
+Decisiones provisionales tomadas el 2026-12-02 sin confirmación (DECISIÓN PROVISIONAL), con la opción más conservadora:
+
+| # | Tema | Decisión provisional |
+|---|---|---|
+| P-27 | HTTPS y proxies | `URL::forceHttps()` solo en producción (staging sigue el esquema de la petición). Redirección 301 en `.htaccess` que respeta `X-Forwarded-Proto` y excluye `*.localhost`, `127.0.0.1` y `/.well-known/acme-challenge/`. **No se confía en ningún proxy** hasta verificar en staging (`docs/arquitectura.md` §10.3); si hace falta, solo rangos concretos del proveedor, nunca `'*'`. |
+| P-28 | Páginas de error | Vistas propias 403, 404, 419, 429, 500, 503 y genéricas 4xx/5xx. Layout de gestión solo en `GESTION_DOMAIN`; cualquier otro host (sitio, `www`, IP directa) usa el del sitio, que nunca enlaza a la gestión. 419 en el sitio solo ofrece "Volver al inicio". Nunca se muestra el mensaje de la excepción (ni el de `abort()`). |
+| P-29 | Confiar en este dispositivo (2FA) | Propuesta implementada para revisión: 30 días fijos desde que se confía (sin renovación ni rotación del token en cada uso); una cookie por navegador (si otro usuario confía en el mismo navegador, reemplaza al anterior y su fila se borra); no se ata a user agent ni IP (solo se muestran); también se puede confiar tras usar un código de recuperación; se revoca además con la contraseña temporal asignada por un admin (`SetTemporaryPassword`); el login con dispositivo de confianza deja `success` + `trusted_device_used`; cookie `Secure` si `SESSION_SECURE_COOKIE` o producción; revocar exige confirmación reciente de la contraseña; sin tope de dispositivos por usuario; disponible para admin y staff con 2FA. |
