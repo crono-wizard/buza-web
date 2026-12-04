@@ -107,7 +107,7 @@ app/
                      PrintJob; futuro: ManualPadPdfRenderer
     Legacy/          LegacyDatabase (copia en solo lectura), LegacyName (normalización), LegacyCatalogImporter,
                      LegacyCatalogReport; futuro: LegacyImporter, LegacyFolioClassifier, LegacyToppingMapper
-    Reports/         RevenueReport, ProductMixReport, DiscountReport
+    Reports/         CompletedSales, SalesReport, ProductMixReport, DiscountReport, CashSessionsReport, SalesCsvExporter
     Images/          ImageProcessor
     Audit/           ActivityLogger
   Providers/         AppServiceProvider (bindings: CashSessionScope, BranchContext), FortifyServiceProvider
@@ -249,22 +249,24 @@ Grupo base de la app: `auth` y `gestion.session` (que incluye el 2FA obligatorio
 | URL | Recurso |
 |---|---|
 | `/` en modo Administración | Panel: ingresos por día y métricas del periodo, por sucursal o total (`?from&to&branch_id`, default mes en curso). |
-| `/admin/reportes/ingresos`, `/admin/reportes/productos`, `/admin/reportes/descuentos` | Reportes (filtros sucursal / rango / incluir legacy). |
-| `/admin/cajas`, `/admin/cajas/{anyCashSession}`, `/corte`, `POST /admin/cajas/{anyCashSession}/impresiones`, `POST /admin/cajas/{anyCashSession}/reabrir` (`admin.cash-sessions.*`) | Sesiones de todas las sucursales con diferencia de efectivo; reabrir solo la caja de hoy. |
+| `/admin/reportes` (`admin.reports.index`), `/admin/reportes/productos` (`.products`), `/admin/reportes/descuentos` (`.discounts`) | Reportes (`?from&to&branch_id`; solo ventas completadas): índice con enlaces y descargas CSV; productos, tamaños, modalidades, top de toppings y por categoría (REP-03); descuentos por usuario y motivo y anulaciones (REP-05). Filtro de legacy (REP-06) pendiente (P-41). |
+| `GET /admin/reportes/exportar?tipo=ventas\|dias` (`admin.reports.export`) | CSV (REP-07) en `StreamedResponse`, recorrido por id en bloques (`lazyById`). |
+| `/admin/cajas`, `/admin/cajas/{anyCashSession}`, `/corte`, `POST /admin/cajas/{anyCashSession}/impresiones`, `POST /admin/cajas/{anyCashSession}/reabrir` (`admin.cash-sessions.*`) | REP-04: sesiones de todas las sucursales con la diferencia del corte vigente (`?filter=difference\|adjusted`) y resumen (faltantes, sobrantes, sin arqueo, ajustadas); reabrir solo la caja de hoy. |
 | `/admin/ventas`, `/admin/ventas/{anySale}`, `/ticket`, `POST /admin/ventas/{anySale}/impresiones`, `POST /admin/ventas/{anySale}/anular` (`admin.sales.*`) | Ventas de todas las sucursales (incluye anular después del cierre). |
 | `/admin/talonarios`, `POST /admin/talonarios`, `GET /admin/talonarios/{batch}/pdf` | Emitir y descargar talonarios. |
 | `/admin/ventas-manuales/capturar` (GET/POST) | Captura de ventas manuales. |
 | `/admin/sucursales` (`admin.branches.*`) | Resource sin `show` ni destroy (`/crear`, `/{branch}/editar`); baja lógica con "Activa". |
 | `/admin/usuarios` (`admin.users.*`) + `PATCH {user}/estado`, `POST {user}/restablecer-contrasena`, `POST {user}/quitar-2fa` | Usuarios sin `show` ni destroy (incluye sucursales y permiso de movimientos de efectivo). |
-| `/admin/productos` (`admin.products.*`), `/admin/tamanos` (`admin.sizes.*`), `/admin/toppings` (`admin.toppings.*`, filtro `?categoria=sweet\|healthy`) | Catálogo: resource sin `show` ni destroy; desactivar. Un tamaño nuevo trae sus 4 precios; después se editan en `/admin/precios`. |
-| `GET/PUT /admin/precios` (`admin.prices.edit` / `.update`) | Matriz base (precio e incluidos por tamaño × modalidad), extras por categoría (nombre y precio) y cuántas sucursales tienen precio propio de cada uno. |
-| `GET/PUT /admin/precios/sucursales/{branch}` (`admin.branch-prices.*`) | Base, precio de la sucursal y precio que se cobra; resalta los distintos. Vacío o igual al base = sin override. |
-| `POST /admin/precios/aplicar-base` (`admin.prices.apply-base`) | Aplicar precio base a todas: `size_price_id` (una combinación), `topping_category_id` (un extra) o nada (todos). Con confirmación (`confirmSubmit`). |
+| `/admin/categorias` (`admin.categories.*`) | Categorías de producto (CAT-07, P-42): resource sin `show` ni destroy; nombre, orden, activa. Las nuevas son de precio por producto. |
+| `/admin/productos` (`admin.products.*`, `?categoria={id}` al crear), `/admin/tamanos` (`admin.sizes.*`), `/admin/toppings` (`admin.toppings.*`, filtro `?categoria=sweet\|healthy`) | Catálogo: resource sin `show` ni destroy; desactivar. Productos agrupados por categoría con "Sin precio"; producto y tamaño con "Sucursales donde se vende" (CAT-09). Un tamaño nuevo trae el precio de cada modalidad que vende ("Se vende"); después se editan en `/admin/precios`. |
+| `GET/PUT /admin/precios` (`admin.prices.edit` / `.update`) | Matriz base (precio, incluidos y "Se vende" por tamaño × modalidad: `size_prices[id][sold]`, `new_prices[size][mode]`), extras por categoría (nombre y precio), precio base de productos fijos (`product_prices[id]`, vacío = sin precio) y cuántas sucursales tienen precio propio de cada uno. Quitar una modalidad pide confirmación (`basePricesForm`). |
+| `GET/PUT /admin/precios/sucursales/{branch}` (`admin.branch-prices.*`) | Base, precio de la sucursal y precio que se cobra (tamaños, extras y productos fijos disponibles en la sucursal); resalta los distintos. Vacío o igual al base = sin override. |
+| `POST /admin/precios/aplicar-base` (`admin.prices.apply-base`) | Aplicar precio base a todas: `size_price_id` (una combinación), `topping_category_id` (un extra), `product_id` (un producto fijo; rechazado sin precio base) o nada (todos, salvo los overrides de productos sin precio base). Con confirmación (`confirmSubmit`). |
 | `GET/PUT /admin/ajustes/pos` (`admin.settings.pos.*`) | Tope de descuento del staff (`settings.pos.discount_max_percent`; vacío = sin tope). |
 | `GET/PUT /admin/ajustes/ticket` (`admin.settings.ticket.*`) | Mensaje de despedida, leyenda legal, razón social, RFC (vacío = no se imprime). |
 | `/admin/sitio/sliders`, `/admin/sitio/galeria` | Resource con reordenamiento. |
 | `GET/PUT /admin/sitio/ajustes` | Logo, redes, WhatsApp, Nosotros, mostrar precios. |
-| `/admin/bitacora/accesos`, `/admin/bitacora/actividad` | Solo lectura con filtros. |
+| `/admin/bitacora/actividad` (`admin.activity.index`), `/admin/bitacora/accesos` (`admin.logins.index`) | Solo lectura, 50 por página, en pestañas. Actividad: `?from&to&branch_id&user_id&entity&action`; accesos: `?from&to&branch_id&user_id&event`. |
 
 ## 5. Contexto de sucursal y modos
 
@@ -369,6 +371,7 @@ Implementado (módulo de catálogo y precios):
 - `Money` (`app/Services/Pricing`): importe en centavos enteros; se construye desde los `DECIMAL` como texto (`Money::of('85.50')`) y vuelve como `"85.50"` (`toDecimal()`) o `"$85.50"` (`format()`). Nunca `float`; el único redondeo desde `REAL` está en `LegacyDatabase::money()`.
 - `PriceQuote::calculate()` (pura): precio de un helado = precio de tamaño × modalidad + Σ extras × precio de extra; rechaza extras de categorías que la modalidad no admite (`none` ninguna, `mixed` ambas) y cantidades negativas.
 - `PriceResolver` (con BD): `quote(Branch, Size, ToppingMode, extras)` aplica override o base; `extraPrices()`, `sizeRows()` y `extraRows()` (filas base / override / efectivo de la pantalla PRE-04). Que el tamaño o topping estén activos lo valida el POS.
+- Productos de precio fijo (P-42): `PriceResolver::productPrice(Branch, Product): ?Money` (override, si no base, si no `null` = no se vende), `productPrices()` (varios) y `productRows()` (pantalla de la sucursal; `PriceRow::$base` puede ser nulo). Una línea fija es un `FixedQuote` (precio × cantidad, sin extras); `CalculatedOrder::calculate()` recibe `PriceQuote|FixedQuote` y el descuento se prorratea igual entre todas las líneas (`DiscountCalculator` sin cambios). `itemsCount()` cuenta solo helados (`sales.items_count`) y `otherPiecesCount()` las piezas fijas. `OrderBuilder` acepta líneas `kind: fixed` (`product_id`, `quantity` 1–99, nota opcional) y valida para toda línea producto y categoría activos y disponibles en la sucursal (`availableIn`), y para helados además que el producto sea de Helados y el tamaño esté disponible. `PosCatalog` envía `tabs` (una por categoría activa; las fijas con sus productos y precio efectivo o `null`). `CompleteSale` guarda `kind`, `category_id` y `category_name` en cada línea.
 
 ### 7.3 Sesión de caja y regla de alcance
 
@@ -722,7 +725,7 @@ Nunca `Schedule::command()`, `Schedule::exec()`, `runInBackground()` ni llamadas
 | Tarea | Frecuencia |
 |---|---|
 | Detectar sesiones de caja abiertas de días anteriores y avisar en el dashboard | diaria 03:00 |
-| Purga de `login_logs` (implementada, `prune-login-logs`) / `activity_logs` con más de 12 meses (`cash_session_adjustments` nunca se purga) | mensual |
+| Purga de `login_logs` (`prune-login-logs`) y de `activity_logs` (`prune-activity-logs`) con más de 12 meses (`cash_session_adjustments` nunca se purga) | mensual |
 | Dump de BD a `storage/app/backups` con rotación. **Pendiente** (no puede usar `mysqldump` desde el scheduler: requiere `exec`). Por ahora basta el respaldo previo a cada deploy (§13.1) más los respaldos diarios automáticos de Hostinger. | diaria |
 | Limpieza de `sessions` y `cache` expirados | diaria |
 
@@ -751,3 +754,20 @@ Nunca `Schedule::command()`, `Schedule::exec()`, `runInBackground()` ni llamadas
 | `tailwindcss` (npm, vía Vite) | Estilos. |
 
 Cualquier dependencia adicional se propone y justifica antes de instalarla.
+
+## 16. Bitácora de actividad (BIT, P-41)
+
+- `App\Services\Audit\ActivityLogger::log(ActivityAction, ?Model $subject, array $properties, ?User $user, ?int $branchId)` es el único que escribe `activity_logs`. Usuario: el dado o el autenticado (nulo en consola). Sucursal: la dada, el `branch_id` del sujeto o el sujeto si es una sucursal. IP: `request()->ip()`, igual que `login_logs`. Filtra por nombre, en cualquier nivel, claves con `password`, `token`, `secret`, `two_factor`, `recovery`.
+- `diff($before, $after)` deja solo lo que cambió; `snapshot($model, $keys)` toma atributos sin los `$hidden`.
+- Se llama desde las Actions, dentro de su transacción. Excepciones: `App\Actions\Fortify\UpdateUserPassword` (`user.password_changed`) y el listener `RecordOwnTwoFactorChanges` (eventos de Fortify `TwoFactorAuthenticationConfirmed`/`Disabled`, solo si el autenticado es el mismo usuario).
+- Acciones en `App\Enums\ActivityAction` (`entidad.verbo`, con etiqueta en español); el filtro "entidad" es el prefijo. `subject_type` usa el `morphMap` de `AppServiceProvider` (`user`, `branch`, `product`, `size`, `topping`, `topping_category`, `sale`, `cash_session`, `cash_movement`); precios y ajustes no tienen sujeto.
+- Retención: `ActivityLog` es `MassPrunable` (12 meses), tarea `prune-activity-logs` mensual con `Schedule::call()` + `Artisan::call('model:prune')`.
+
+## 17. Catálogo por categorías (P-42)
+
+- **Modelos:** `ProductCategory` (`kind` = `CategoryKind::IceCream|Fixed`, `iceCream()`, scopes `active`/`ordered`), `Product` (`category`, `price`, `money()`, `branchPrices`, scopes `fixedPrice`/`iceCream`), `BranchProductPrice`, trait `AvailableInBranches` (`branches()`, `isAvailableIn()`, scope `availableIn(Branch)`) en `Product` y `Size`. `SaleItem::$kind` usa el mismo enum.
+- **Actions** (todas registran en la bitácora con antes/después): `Catalog/CreateCategory`, `Catalog/UpdateCategory` (`category.created|updated|activated|deactivated`), `CreateProduct`/`UpdateProduct` (categoría y disponibilidad; `product.availability_updated` aparte), `CreateSize` (solo las modalidades que se venden) y `UpdateSize` (`size.availability_updated`). La disponibilidad la guarda `Services/Catalog/BranchAvailability`; los formularios la validan con el trait `ValidatesAvailability` y la parcial `catalog/_availability`. Precios: `UpdateBasePrices` (también "Se vende" y precios fijos), `SetBranchPrices` (también overrides de productos), `ApplyBasePriceToAllBranches` (también un producto).
+- **POS:** `posOrder` muestra pestañas por categoría (`tabs`), agrega productos fijos (`addFixed`, suma si ya están en la orden), cantidad con `incrementLine`/`decrementLine` y envía `kind` en cada línea. Sin expresiones inline (build CSP).
+- **Ticket y corte:** las líneas fijas se imprimen "2 x Brownie" con el importe de la línea y "$35.00 c/u" debajo si hay más de una pieza; la copia de caja agrupa por producto. `CashSessionSummaryBuilder` agrega `summary.categories` (piezas e importe por categoría); tamaños y modalidades solo de helados; "Helados" cuenta solo helados.
+- **Reportes:** `SalesReport` agrega `other_items`, `categories` y calcula el promedio por helado con el neto de las líneas de helado; `ProductMixReport` agrega `pieces`, `product_categories` y la categoría de cada producto; tamaños y modalidades solo de helados. CSV: detalle "2 x Brownie" y columna "Otras piezas" en ventas y por día.
+- **Seeders:** `CatalogSeeder` solo en local y testing; ninguno sobrescribe datos existentes ni agrega precios nuevos.

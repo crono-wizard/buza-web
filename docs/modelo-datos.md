@@ -338,21 +338,38 @@ Un dispositivo sirve solo si `user_id` es el del usuario que inicia sesión y `e
 | user_id | BIGINT UNSIGNED | sí | FK `users` `ON DELETE SET NULL` |
 | branch_id | BIGINT UNSIGNED | sí | FK `branches` `ON DELETE SET NULL` |
 | action | VARCHAR(64) | no | Ej. `sale.voided`, `sale.discount_applied`, `cash_movement.created`, `cash_session.adjusted`, `manual_sale.captured`. |
-| subject_type | VARCHAR(100) | sí | Clase/alias del modelo. |
+| subject_type | VARCHAR(100) | sí | Alias del `morphMap` (`user`, `branch`, `product`, `size`, `topping`, `topping_category`, `sale`, `cash_session`, `cash_movement`); nulo en precios y ajustes. |
 | subject_id | BIGINT UNSIGNED | sí | |
-| properties | JSON | sí | Antes/después, motivo, etc. |
+| properties | JSON | sí | `before`/`after` solo con los campos que cambiaron, o datos de la acción (motivo, folio, montos). Nunca contraseñas, tokens ni secretos de 2FA. |
 | ip | VARCHAR(45) | sí | |
 | created_at | DATETIME | no | |
 
 Índices: `INDEX(subject_type, subject_id)`, `INDEX(user_id, created_at)`, `INDEX(branch_id, created_at)`, `INDEX(action, created_at)`. Retención 12 meses (purga mensual).
 
+Acciones (`App\Enums\ActivityAction`, P-41): `user.created|updated|deactivated|reactivated|password_reset|two_factor_reset|password_changed|two_factor_enabled|two_factor_disabled`, `branch.created|updated`, `product|size|topping.created|updated|activated|deactivated`, `prices.base_updated|branch_updated|base_applied`, `settings.pos_updated|ticket_updated`, `cash_session.opened|closed|reopened|adjusted`, `cash_movement.created`, `sale.completed|discount_applied|voided|reprinted`. Talonarios y ventas manuales se agregan con su módulo.
+
 ### 3.2 Catálogo y precios
 
-#### `products` (tipos de helado)
+#### `product_categories` (P-42)
 | Columna | Tipo | Nulo | Notas |
 |---|---|---|---|
 | id | BIGINT UNSIGNED | no | PK |
-| name | VARCHAR(80) | no | `UNIQUE`. Natural, Sabor, Combinado. |
+| name | VARCHAR(60) | no | `UNIQUE` |
+| kind | VARCHAR(10) | no | `CHECK (kind IN ('ice_cream','fixed'))`. Solo Helados es `ice_cream`; las nuevas son `fixed`. No se edita. |
+| sort_order | SMALLINT UNSIGNED | no | Orden de las pestañas del POS. |
+| is_active | BOOLEAN | no | Inactiva = sus productos no aparecen en el POS. |
+| timestamps | | | |
+
+La migración inserta Helados (`ice_cream`, 1), Panadería (`fixed`, 2) y Cafetería (`fixed`, 3) con `insertOrIgnore`, sin productos ni precios.
+
+#### `products` (tipos de helado y productos de precio fijo)
+| Columna | Tipo | Nulo | Notas |
+|---|---|---|---|
+| id | BIGINT UNSIGNED | no | PK |
+| category_id | BIGINT UNSIGNED | no | FK `product_categories`. Los productos existentes pasaron a Helados en la migración. |
+| name | VARCHAR(80) | no | `UNIQUE`. Natural, Sabor, Combinado; Brownie, Americano… |
+| price | DECIMAL(10,2) | sí | Precio base de un producto fijo; nulo = "Sin precio" (no se vende sin override). Siempre nulo en Helados. `CHECK (price IS NULL OR price >= 0)` |
+| all_branches | BOOLEAN | no | Default 1. 0 = solo las sucursales de `branch_product`. |
 | slug | VARCHAR(100) | no | `UNIQUE` |
 | description | TEXT | sí | Para el sitio. |
 | image_path | VARCHAR(255) | sí | WebP. |
@@ -361,7 +378,21 @@ Un dispositivo sirve solo si `user_id` es el del usuario que inicia sesión y `e
 | show_on_website | BOOLEAN | no | Default 0. |
 | timestamps | | | |
 
-El producto no afecta el precio. Si en el futuro hay productos con precio propio, se agrega `product_id NULL` a `size_prices` (NULL = aplica a todos) y se ajusta `PriceResolver`; el resto del esquema no cambia.
+En Helados el producto no afecta el precio (tamaño × modalidad). Un producto de categoría `fixed` tiene precio propio: base en `products.price` y override en `branch_product_prices`, resueltos por `PriceResolver::productPrice()`.
+
+#### `branch_product_prices` (override de productos fijos, P-42)
+| Columna | Tipo | Nulo | Notas |
+|---|---|---|---|
+| id | BIGINT UNSIGNED | no | PK |
+| branch_id | BIGINT UNSIGNED | no | FK `branches` `ON DELETE CASCADE` |
+| product_id | BIGINT UNSIGNED | no | FK `products` `ON DELETE CASCADE` |
+| price | DECIMAL(10,2) | no | `CHECK (price >= 0)`. Mismo tipo y conversión `Money` que `branch_size_prices`. |
+| timestamps | | | |
+
+`UNIQUE(branch_id, product_id)`. Sin fila = usa el precio base; si tampoco hay base, el producto no se vende en esa sucursal.
+
+#### `branch_product` y `branch_size` (disponibilidad, P-42)
+PK `(branch_id, product_id)` / `(branch_id, size_id)`, FKs `ON DELETE CASCADE`, índice por el segundo id. Solo se usan cuando `all_branches = 0`.
 
 #### `sizes`
 | Columna | Tipo | Nulo | Notas |
@@ -370,6 +401,7 @@ El producto no afecta el precio. Si en el futuro hay productos con precio propio
 | name | VARCHAR(40) | no | `UNIQUE` |
 | sort_order | SMALLINT UNSIGNED | no | |
 | is_active | BOOLEAN | no | |
+| all_branches | BOOLEAN | no | Default 1. 0 = solo las sucursales de `branch_size` (P-42). |
 | timestamps | | | |
 
 #### `size_prices` (matriz de precio base)
@@ -382,7 +414,7 @@ El producto no afecta el precio. Si en el futuro hay productos con precio propio
 | included_toppings | TINYINT UNSIGNED | no | Global (no tiene override por sucursal). `CHECK (topping_mode <> 'none' OR included_toppings = 0)` |
 | timestamps | | | |
 
-`UNIQUE(size_id, topping_mode)`. Cada tamaño tiene exactamente 4 filas (garantizado por la Action que crea el tamaño).
+`UNIQUE(size_id, topping_mode)`. Una fila por modalidad que el tamaño vende ("Se vende", P-42): normalmente 4; un "Cono" puede tener solo `none` y `sweet`. Cada tamaño conserva al menos una (lo validan la creación y la matriz). Quitar una fila borra sus overrides (`ON DELETE CASCADE`); las ventas no se afectan (guardan snapshot).
 
 #### `branch_size_prices` (override por sucursal)
 | Columna | Tipo | Nulo | Notas |
@@ -610,14 +642,17 @@ Folio manual: `CONCAT(manual_folio_series, '-', LPAD(n, 4, '0'))` (4 dígitos; s
 | sale_id | BIGINT UNSIGNED | no | FK `sales` `ON DELETE CASCADE` |
 | branch_id | BIGINT UNSIGNED | no | FK `branches`. Desnormalizado de la venta para reportes y para el futuro listener de inventario. |
 | line_number | TINYINT UNSIGNED | no | 1..n |
-| product_id | BIGINT UNSIGNED | no | FK `products` |
+| kind | VARCHAR(10) | no | `ice_cream` o `fixed` (P-42). Las líneas anteriores pasaron a `ice_cream`. |
+| category_id | BIGINT UNSIGNED | no | FK `product_categories` (sin borrado: las categorías se desactivan), índice. |
+| category_name | VARCHAR(60) | no | Snapshot ("Helados", "Panadería"…). |
+| product_id | BIGINT UNSIGNED | no | FK `products`. Se conserva para el inventario futuro (`SaleCompleted`). |
 | product_name | VARCHAR(80) | no | Snapshot |
-| size_id | BIGINT UNSIGNED | no | FK `sizes` |
-| size_name | VARCHAR(40) | no | Snapshot |
-| topping_mode | VARCHAR(10) | no | `CHECK (topping_mode IN ('none','sweet','healthy','mixed'))` |
-| included_toppings | TINYINT UNSIGNED | no | Permitidos según precio vigente. |
-| quantity | SMALLINT UNSIGNED | no | Default 1. `CHECK (quantity >= 1)`. El POS inicial siempre usa 1 (como el legacy). |
-| unit_price | DECIMAL(10,2) | no | Precio efectivo de la combinación tamaño × modalidad en la sucursal. |
+| size_id | BIGINT UNSIGNED | sí | FK `sizes`. Nulo en líneas fijas. |
+| size_name | VARCHAR(40) | sí | Snapshot. Nulo en líneas fijas. |
+| topping_mode | VARCHAR(10) | sí | `CHECK (topping_mode IS NULL OR topping_mode IN ('none','sweet','healthy','mixed'))`. Nulo en líneas fijas. |
+| included_toppings | TINYINT UNSIGNED | no | Default 0. Permitidos según precio vigente. |
+| quantity | SMALLINT UNSIGNED | no | Default 1. `CHECK (quantity >= 1)`. Helado: siempre 1 (como el legacy). Fijo: 1–99. |
+| unit_price | DECIMAL(10,2) | no | Precio efectivo de la combinación tamaño × modalidad, o del producto fijo, en la sucursal. |
 | extras_total | DECIMAL(10,2) | no | Σ de extras de la línea. |
 | subtotal | DECIMAL(10,2) | no | (unit_price × quantity) + extras_total. |
 | discount_amount | DECIMAL(10,2) | no | Parte prorrateada del descuento de la venta. |
@@ -626,6 +661,12 @@ Folio manual: `CONCAT(manual_folio_series, '-', LPAD(n, 4, '0'))` (4 dígitos; s
 | created_at | DATETIME | no | |
 
 `UNIQUE(sale_id, line_number)`; `INDEX(branch_id, created_at)`; `INDEX(product_id)`; `INDEX(size_id)`.
+
+CHECKs de P-42 (la futura importación del historial legacy debe cumplirlos):
+- `sale_items_kind_check`: `kind IN ('ice_cream','fixed')`.
+- `sale_items_ice_cream_check`: `kind <> 'ice_cream' OR (size_id IS NOT NULL AND size_name IS NOT NULL AND topping_mode IS NOT NULL AND quantity = 1)`.
+- `sale_items_fixed_check`: `kind <> 'fixed' OR (size_id IS NULL AND size_name IS NULL AND topping_mode IS NULL AND included_toppings = 0 AND extras_total = 0)`.
+- `sale_items_subtotal_check`: `subtotal = unit_price * quantity + extras_total`.
 
 #### `sale_item_toppings`
 | Columna | Tipo | Nulo | Notas |
@@ -767,9 +808,11 @@ La tabla `logs` legacy no se migra (su retención de 12 meses la haría casi irr
 
 - `topping_categories`: sweet (Endulzados, 10.00), healthy (Sanísimos, 15.00). `ToppingCategorySeeder`, obligatorio en todo entorno (también lo ejecuta la importación).
 - `sizes` + `size_prices`: Chico (none 75 / sweet 85·2 / healthy 95·2 / mixed 95·2), Grande (none 80 / sweet 105·3 / healthy 115·2 / mixed 115·2).
-- `products`: Natural, Sabor, Combinado.
+- `products`: Natural, Sabor, Combinado (en Helados, sin precio).
+- `product_categories`: Helados, Panadería, Cafetería, insertadas por la migración (no por un seeder).
 - `toppings`: lista legacy sin duplicados (40); los 7 compartidos asociados a ambas categorías (47 filas en el pivote).
-- Los cuatro anteriores los crea `CatalogSeeder` (idempotente: no toca lo existente) en entornos sin `buza.db`. En staging y producción se usa la importación: `php artisan buza:import-legacy-catalog {ruta-de-una-copia-de-buza.db}`, que copia el archivo a `storage/app/legacy`, lo abre en solo lectura, crea o actualiza tamaños, precios base, precios de extra, toppings (fusiona los duplicados "ambos") y productos, borra la copia y reporta lo importado, los toppings fusionados, los posibles duplicados (nombres que solo difieren en una "s" final) y lo que no pudo mapear. Es idempotente, empareja por nombre normalizado (sin acentos, minúsculas) conservando la ortografía existente, reemplaza los precios base por los del legacy (pide confirmación; `--force` la omite) y no toca los overrides por sucursal.
+- **Regla (P-42): ningún precio nuevo en código ni semillas; los precios se capturan desde la app.** Ningún seeder sobrescribe datos existentes (`firstOrNew`/`exists`, nunca `updateOrCreate` sobre precios). Los precios de Chico y Grande ya sembrados se conservan (la regla no se aplica hacia atrás).
+- Tamaños, productos y toppings los crea `CatalogSeeder` (idempotente: no toca lo existente) **solo en local y testing**; en otro entorno no hace nada y avisa. En staging y producción se usa la importación: `php artisan buza:import-legacy-catalog {ruta-de-una-copia-de-buza.db}`, que copia el archivo a `storage/app/legacy`, lo abre en solo lectura, crea o actualiza tamaños, precios base, precios de extra, toppings (fusiona los duplicados "ambos") y productos, borra la copia y reporta lo importado, los toppings fusionados, los posibles duplicados (nombres que solo difieren en una "s" final) y lo que no pudo mapear. Es idempotente, empareja por nombre normalizado (sin acentos, minúsculas) conservando la ortografía existente, reemplaza los precios base por los del legacy (pide confirmación; `--force` la omite) y no toca los overrides por sucursal.
 - `branches`: Pádel (`PAD`, slug `padel`, serie manual `PAD-M`, papel 58, orden 1) y Reforma (`REF`, slug `reforma`, serie manual `REF-M`, papel 58, orden 2). `BranchSeeder` es idempotente (busca por código y no toca sucursales existentes); en un servidor se ejecuta una vez con `php artisan db:seed --class=BranchSeeder --force`.
 - `settings`: claves de la sección 3.4 con sus defaults.
 - `users`: un admin creado por comando de consola (`php artisan buza:create-admin`) con contraseña ingresada interactivamente y email opcional; **no** hay credenciales por defecto en ningún seeder (`DatabaseSeeder` no crea usuarios en ningún entorno).
