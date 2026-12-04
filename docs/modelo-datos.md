@@ -5,7 +5,7 @@
 
 ## 1. Principios
 
-1. **Tablas compartidas con `branch_id`**, nunca una tabla por sucursal. Los modelos operativos (`cash_sessions`, `cash_movements`, `sales`, `sale_items`) usan un global scope por sucursal activa.
+1. **Tablas compartidas con `branch_id`**, nunca una tabla por sucursal. Los modelos operativos (`cash_sessions`, `cash_movements`, `sales`, `sale_items`) usan un global scope por sucursal activa. Implementado (2026-12-05): `CashSession` y `Sale` usan `BelongsToBranch`; `CashMovement` y `SaleItem` se leen siempre a través de su sesión o venta (ya filtradas) y copian `branch_id` para reportes. Las lecturas del admin entre sucursales usan `acrossBranches()` de forma explícita.
 2. **`id` global autoincremental** como PK técnica; el **folio legible por sucursal** es un dato aparte con constraint único. Hay tres tipos de folio:
    - regular `PAD-000123` (consecutivo del sistema),
    - manual `PAD-M-0001` (talonario, serie separada),
@@ -773,3 +773,10 @@ La tabla `logs` legacy no se migra (su retención de 12 meses la haría casi irr
 - `branches`: Pádel (`PAD`, slug `padel`, serie manual `PAD-M`, papel 58, orden 1) y Reforma (`REF`, slug `reforma`, serie manual `REF-M`, papel 58, orden 2). `BranchSeeder` es idempotente (busca por código y no toca sucursales existentes); en un servidor se ejecuta una vez con `php artisan db:seed --class=BranchSeeder --force`.
 - `settings`: claves de la sección 3.4 con sus defaults.
 - `users`: un admin creado por comando de consola (`php artisan buza:create-admin`) con contraseña ingresada interactivamente y email opcional; **no** hay credenciales por defecto en ningún seeder (`DatabaseSeeder` no crea usuarios en ningún entorno).
+
+## Implementación del módulo de caja y POS (2026-12-05)
+
+- Migraciones `2026_12_05_000000..000003`: `settings`, `cash_sessions` + `cash_movements`, `sales` + `sale_items` + `sale_item_toppings`, `cash_session_adjustments`, con los `CHECK` de este documento.
+- `cash_sessions.open_scope_key` es columna generada `STORED` (`IF(closed_at IS NULL, scope_key, NULL)`) con `UNIQUE`.
+- `sales.manual_folio_batch_id` se crea sin FK; la FK llega con la tabla de talonarios.
+- `sales.idempotency_key` `CHAR(36)` `UNIQUE` (POS-09).

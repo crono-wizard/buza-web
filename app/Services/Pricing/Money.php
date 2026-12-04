@@ -57,6 +57,33 @@ final readonly class Money
         return new self($this->cents * $factor);
     }
 
+    /** Divided by a positive integer, rounded half up to cents (average ticket). */
+    public function dividedBy(int $divisor): self
+    {
+        if ($divisor <= 0) {
+            throw new InvalidArgumentException('El divisor debe ser positivo.');
+        }
+
+        $sign = $this->cents < 0 ? -1 : 1;
+
+        return new self($sign * intdiv(2 * abs($this->cents) + $divisor, 2 * $divisor));
+    }
+
+    public function min(self $other): self
+    {
+        return $this->cents <= $other->cents ? $this : $other;
+    }
+
+    public function isZero(): bool
+    {
+        return $this->cents === 0;
+    }
+
+    public function isPositive(): bool
+    {
+        return $this->cents > 0;
+    }
+
     public function equals(self $other): bool
     {
         return $this->cents === $other->cents;
@@ -86,6 +113,12 @@ final readonly class Money
         $abs = abs($this->cents);
 
         return ($this->cents < 0 ? '-' : '').'$'.number_format(intdiv($abs, 100)).'.'.str_pad((string) ($abs % 100), 2, '0', STR_PAD_LEFT);
+    }
+
+    /** format() of a Money or a DECIMAL column value, for views (@money). */
+    public static function display(self|string|int|null $amount): string
+    {
+        return ($amount instanceof self ? $amount : self::of($amount ?? 0))->format();
     }
 
     public function __toString(): string

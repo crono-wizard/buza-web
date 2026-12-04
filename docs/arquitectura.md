@@ -221,30 +221,30 @@ Grupo base de la app: `auth` y `gestion.session` (que incluye el 2FA obligatorio
 
 | Método | URL | Nombre |
 |---|---|---|
-| GET | `/` | `pos.index` (redirige a abrir caja si no hay sesión; bloquea si hay sesión de día anterior abierta) |
-| POST | `/ventas` | `sales.store` |
-| GET | `/ventas` | `sales.index` (de la sesión abierta / del día) |
-| GET | `/ventas/{sale}` | `sales.show` |
-| GET | `/ventas/{sale}/ticket` | `sales.ticket` (`?tipo=cliente|caja|reimpresion`, `&formato=html|escpos`; `escpos` devuelve JSON `{data: base64}`) |
-| GET | `/ventas/{sale}/ticket-doble` | `sales.ticket.double` (ESC/POS cliente + corte + caja en un solo payload) |
-| POST | `/ventas/{sale}/impresiones` | `sales.prints.store` (tipo + driver) |
-| POST | `/ventas/{sale}/anular` | `sales.void` |
-| GET | `/caja` | `cash-sessions.current` |
-| GET/POST | `/caja/abrir` | `cash-sessions.create` / `.store` |
-| GET/POST | `/caja/cerrar` | `cash-sessions.close` / `.close.store` |
-| GET/POST | `/caja/movimientos` | `cash-movements.index` / `.store` |
-| GET | `/caja/historial` | `cash-sessions.index` |
-| GET | `/caja/{cashSession}` | `cash-sessions.show` |
-| GET | `/caja/{cashSession}/corte` | `cash-sessions.report` (`?formato=html|escpos`) |
+| GET | `/` | `gestion.home` → `PosController@index` en modo Venta (pide abrir caja si no hay sesión; bloquea si la abierta es de un día anterior); en Administración, el panel (REP-01/02) |
+| POST | `/ventas` | `pos.sales.store` (JSON; responde folio, ticket y la siguiente clave de idempotencia) |
+| GET | `/ventas` | `pos.sales.index` (de la sesión abierta) |
+| GET | `/ventas/{sale}` | `pos.sales.show` |
+| GET | `/ventas/{sale}/ticket` | `pos.sales.ticket` (HTML simple provisional; el módulo de tickets agrega tipo, ESC/POS, doble impresión y registro de impresiones) |
+| POST | `/ventas/{sale}/anular` | `pos.sales.void` |
+| GET | `/caja` | `pos.cash.current` (corte en curso, movimientos y cierre) |
+| POST | `/caja/abrir` | `pos.cash.open` |
+| POST | `/caja/cerrar` | `pos.cash.close` |
+| POST | `/caja/movimientos` | `pos.cash.movements.store` |
+| GET | `/caja/historial` | `pos.cash.history` |
+| GET | `/caja/{cashSession}` | `pos.cash.show` |
+| GET | `/caja/{cashSession}/corte` | `pos.cash.print` (HTML simple provisional) |
+
+`{sale}` y `{cashSession}` se resuelven con `BranchScope`: de otra sucursal = 404. Las rutas de admin usan `{anySale}` y `{anyCashSession}` (`Route::bind` con `acrossBranches()`), explícitamente sin el scope.
 
 **Administración** — grupo + `role:admin`, `mode:admin`, prefijo `/admin`, nombres `admin.*`
 
 | URL | Recurso |
 |---|---|
-| `/admin` | Dashboard: ingresos por día, por sucursal o total. |
+| `/` en modo Administración | Panel: ingresos por día y métricas del periodo, por sucursal o total (`?from&to&branch_id`, default mes en curso). |
 | `/admin/reportes/ingresos`, `/admin/reportes/productos`, `/admin/reportes/descuentos` | Reportes (filtros sucursal / rango / incluir legacy). |
-| `/admin/cajas`, `/admin/cajas/{cashSession}`, `POST /admin/cajas/{cashSession}/reabrir` | Sesiones de todas las sucursales; reabrir solo la última del día. |
-| `/admin/ventas`, `POST /admin/ventas/{sale}/anular` | Ventas de todas las sucursales (incluye anular después del cierre). |
+| `/admin/cajas`, `/admin/cajas/{anyCashSession}`, `/corte`, `POST /admin/cajas/{anyCashSession}/reabrir` (`admin.cash-sessions.*`) | Sesiones de todas las sucursales con diferencia de efectivo; reabrir solo la caja de hoy. |
+| `/admin/ventas`, `/admin/ventas/{anySale}`, `/ticket`, `POST /admin/ventas/{anySale}/anular` (`admin.sales.*`) | Ventas de todas las sucursales (incluye anular después del cierre). |
 | `/admin/talonarios`, `POST /admin/talonarios`, `GET /admin/talonarios/{batch}/pdf` | Emitir y descargar talonarios. |
 | `/admin/ventas-manuales/capturar` (GET/POST) | Captura de ventas manuales. |
 | `/admin/sucursales` (`admin.branches.*`) | Resource sin `show` ni destroy (`/crear`, `/{branch}/editar`); baja lógica con "Activa". |
@@ -253,7 +253,7 @@ Grupo base de la app: `auth` y `gestion.session` (que incluye el 2FA obligatorio
 | `GET/PUT /admin/precios` (`admin.prices.edit` / `.update`) | Matriz base (precio e incluidos por tamaño × modalidad), extras por categoría (nombre y precio) y cuántas sucursales tienen precio propio de cada uno. |
 | `GET/PUT /admin/precios/sucursales/{branch}` (`admin.branch-prices.*`) | Base, precio de la sucursal y precio que se cobra; resalta los distintos. Vacío o igual al base = sin override. |
 | `POST /admin/precios/aplicar-base` (`admin.prices.apply-base`) | Aplicar precio base a todas: `size_price_id` (una combinación), `topping_category_id` (un extra) o nada (todos). Con confirmación (`confirmSubmit`). |
-| `GET/PUT /admin/ajustes/pos` | Tope de descuento del staff. |
+| `GET/PUT /admin/ajustes/pos` (`admin.settings.pos.*`) | Tope de descuento del staff (`settings.pos.discount_max_percent`; vacío = sin tope). |
 | `GET/PUT /admin/ajustes/ticket` | Leyenda, razón social, RFC, pie. |
 | `/admin/sitio/sliders`, `/admin/sitio/galeria` | Resource con reordenamiento. |
 | `GET/PUT /admin/sitio/ajustes` | Logo, redes, WhatsApp, Nosotros, mostrar precios. |
@@ -356,6 +356,8 @@ sequenceDiagram
 
 Estas funciones son puras (sin BD) y tienen pruebas unitarias con los casos del legacy.
 
+Implementado (módulo de caja y POS): `DiscountCalculator` (`total`, `allocate`, `cap`) reúne lo que aquí se llamaba `DiscountAllocator` y `DiscountLimit`; `CalculatedOrder::calculate()` es el `OrderCalculator`; `Payment::resolve()` aplica el punto 7 (en pago mixto ambas partes > 0). El porcentaje se calcula en centavos enteros: `intdiv(subtotal_centavos × pct_centésimas + 500000, 1000000)` pesos. `OrderBuilder` valida las líneas contra el catálogo activo y `CompleteSale` hace el flujo de §7.1 (sin bitácora ni impresión todavía). El componente `posOrder` repite el cálculo solo para mostrarlo.
+
 Implementado (módulo de catálogo y precios):
 - `Money` (`app/Services/Pricing`): importe en centavos enteros; se construye desde los `DECIMAL` como texto (`Money::of('85.50')`) y vuelve como `"85.50"` (`toDecimal()`) o `"$85.50"` (`format()`). Nunca `float`; el único redondeo desde `REAL` está en `LegacyDatabase::money()`.
 - `PriceQuote::calculate()` (pura): precio de un helado = precio de tamaño × modalidad + Σ extras × precio de extra; rechaza extras de categorías que la modalidad no admite (`none` ninguna, `mixed` ambas) y cantidades negativas.
@@ -373,7 +375,7 @@ interface CashSessionScope
 
 - `PerBranchDailyScope` (vigente): `branch:{id}`.
 - `PerCashierDailyScope` (futura): `branch:{id}:user:{id}`.
-- Se elige en `config/buza.php` (`cash_session.scope`) y se enlaza en `AppServiceProvider`. Cambiar la regla = cambiar la configuración; las constraints `UNIQUE(open_scope_key)` y `UNIQUE(scope_key, business_date)` siguen siendo válidas.
+- Se enlaza en `AppServiceProvider` (`CashSessionScope` → `PerBranchDailyScope`); `CurrentCashSession` busca la abierta y la del día. Cambiar la regla = cambiar la configuración; las constraints `UNIQUE(open_scope_key)` y `UNIQUE(scope_key, business_date)` siguen siendo válidas.
 - `OpenCashSession`: exige fondo (≥ 0); traduce el `QueryException` de clave duplicada a un mensaje ("Ya hay una caja abierta en esta sucursal" / "La caja de hoy ya se cerró; solo un admin puede reabrirla").
 - Bloqueo por sesión vieja: si existe una sesión abierta con `business_date` anterior a hoy, `pos.index` y `sales.store` responden con la pantalla "Cierra la caja del día anterior" (sin cierre automático).
 - `RecordCashMovement`: bloquea la sesión (`FOR UPDATE`), verifica que esté abierta y la Policy, guarda el movimiento y la bitácora.
@@ -383,6 +385,7 @@ interface CashSessionScope
 - Ajuste vigente = el más reciente con `reason <> 'reopened'` posterior al cierre actual.
 - Vista del corte (admin): sección "Historial de cierres" con los cierres reemplazados por reaperturas (filas `reopened`).
 - Vista e impresión del corte: si hay ajuste, se muestra la etiqueta "Ajustado", el corte original, el ajuste vigente y la diferencia por total (`ajuste − original`), más la lista de ajustes con motivo y venta. El ticket ESC/POS del corte incluye la misma sección.
+- Implementado: anulada "después del cierre" = anulada que no estaba en el `summary` del corte original. `CashReport` arma lo que muestra la vista (en curso, original, ajuste vigente, cierres reemplazados). `CashSessionClosed` y la bitácora quedan para el módulo BIT.
 - Sesiones `origin = manual_capture` no tienen corte original: `CaptureManualSale` actualiza sus totales directamente.
 
 ### 7.4 Talonario y captura de ventas manuales
