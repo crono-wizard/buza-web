@@ -3,6 +3,7 @@
 use App\Actions\CashSessions\OpenCashSession;
 use App\Actions\Sales\CompleteSale;
 use App\Data\SaleInput;
+use App\Data\TicketDocument;
 use App\Enums\DiscountType;
 use App\Enums\PaymentMethod;
 use App\Models\Branch;
@@ -15,6 +16,7 @@ use App\Models\ToppingCategory;
 use App\Models\User;
 use App\Services\Branches\BranchContext;
 use App\Services\Pricing\Money;
+use App\Services\Printing\TicketLayout;
 use Database\Seeders\ToppingCategorySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
@@ -197,4 +199,30 @@ function sell(object $pos, array $lines, string $method = 'cash', array $options
     app(BranchContext::class)->hydrate($pos->branch);
 
     return app(CompleteSale::class)->handle($user ?? $pos->staff, $pos->branch, saleInput($lines, $method, $options));
+}
+
+/*
+| Printing helpers.
+*/
+
+/** The ESC/POS text lines of a ticket document, joined with new lines. */
+function ticketText(TicketDocument $document): string
+{
+    return implode("\n", array_column(app(TicketLayout::class)->lines($document), 'text'));
+}
+
+/**
+ * A sale with everything the ticket shows: a Mixto line with included toppings,
+ * one extra of each category and a note, plus a plain line; 10 % discount and
+ * pago mixto with cash received. Subtotal 220, discount 22, total 198.
+ */
+function fullSale(object $pos): Sale
+{
+    return sell($pos, [
+        posLine($pos, 'mixed', [$pos->sweet, $pos->both], [[$pos->both, 'sweet'], [$pos->healthy, 'healthy']], 'Sin crema'),
+        posLine($pos),
+    ], 'mixed', [
+        'discount_type' => 'percent', 'discount_value' => '10', 'discount_reason' => 'Amiga',
+        'cash_amount' => '100', 'card_amount' => '98', 'cash_received' => '150',
+    ]);
 }

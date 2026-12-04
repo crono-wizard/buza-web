@@ -196,7 +196,7 @@ describe('sales and voids (ANU-01, ANU-02)', function () {
     it('shows a printable ticket', function () {
         $response = $this->get(gestion("/ventas/{$this->sale->id}/ticket"))->assertOk()
             ->assertSee('PAD-000001')->assertSee('Cajera Ana')->assertSee('Este ticket no es un comprobante fiscal')
-            ->assertSee('Cambio $50.00')->assertSee('w-[58mm]', false);
+            ->assertSee('<span>  Cambio</span><span>$50.00</span>', false)->assertSee('ticket--58', false);
         expectNoInlineCode($response->getContent());
     });
 

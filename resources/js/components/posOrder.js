@@ -9,6 +9,8 @@
  * (this.product, this.topping...): build CSP de Alpine, sin expresiones inline.
  */
 
+import { print } from '../printing';
+
 const MONEY = /^\d{1,8}(\.\d{1,2})?$/;
 
 /** "85" / "85.5" / "85.50" → 8550; cualquier otra cosa → null. */
@@ -85,6 +87,8 @@ export default () => ({
     submitting: false,
     errors: [],
     result: null,
+    printing: false,
+    printError: '',
 
     discountOptions: [
         { value: 'none', label: 'Sin descuento' },
@@ -493,6 +497,8 @@ export default () => ({
                 this.idempotencyKey = data.nextKey;
                 this.nextFolio = data.nextFolio;
                 this.resetOrder();
+                // TIC-02: ticket cliente y copia de caja con el driver del dispositivo (POS-08: la venta ya quedó).
+                this.printSale();
             } else if (response.status === 422) {
                 this.errors = Object.values(data.errors ?? { error: [data.message] }).flat();
             } else if (response.status === 419) {
@@ -515,8 +521,33 @@ export default () => ({
         return this.result?.folio ?? '';
     },
 
-    get resultTicketUrl() {
-        return this.result?.ticketUrl ?? '#';
+    // ----- Impresión (TIC-02, HU-08, HU-09) -----
+
+    async printSale() {
+        if (!this.result?.printUrl || this.printing) {
+            return;
+        }
+        this.printing = true;
+        this.printError = '';
+        try {
+            await print(this.result.printUrl, 'original', this.csrf);
+        } catch (error) {
+            this.printError = `${error.message} La venta quedó registrada; puedes reimprimirla desde Ventas.`;
+        } finally {
+            this.printing = false;
+        }
+    },
+
+    printAgain() {
+        this.printSale();
+    },
+
+    get printText() {
+        return this.printing ? 'Imprimiendo…' : 'Imprimir';
+    },
+
+    get hasPrintError() {
+        return this.printError !== '';
     },
 
     get hasResult() {
@@ -533,6 +564,7 @@ export default () => ({
 
     newSale() {
         this.result = null;
+        this.printError = '';
     },
 
     // ----- Utilidades -----

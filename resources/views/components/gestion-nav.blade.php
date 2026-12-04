@@ -48,6 +48,7 @@
         @endif
 
         <div class="ml-auto flex flex-wrap items-center gap-2">
+            <a href="{{ route('printing.settings') }}" class="{{ request()->routeIs('printing.*') ? $current : $idle }}">Impresión</a>
             <a href="{{ route('password.change') }}" class="{{ request()->routeIs('password.change') ? $current : $idle }}">Cambiar contraseña</a>
             <a href="{{ route('two-factor.setup') }}" class="{{ $idle }}">Verificación en dos pasos</a>
             <form method="POST" action="{{ route('logout') }}">

@@ -15,8 +15,7 @@
                     <button type="submit" class="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-5 text-base font-medium text-slate-700 hover:bg-slate-50">Reabrir caja</button>
                 </form>
             @endif
-            <a href="{{ route('admin.cash-sessions.print', $report->session) }}"
-                class="inline-flex min-h-11 items-center rounded-lg bg-buza-blue px-5 text-base font-semibold text-white hover:bg-buza-blue/90">Imprimir</a>
+            <x-print-button :url="route('admin.cash-sessions.prints.store', $report->session)" job="cash_report" label="Imprimir corte" />
         </div>
     </div>
 

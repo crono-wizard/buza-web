@@ -5,12 +5,15 @@ use App\Http\Controllers\Auth\TwoFactorSetupController;
 use App\Http\Controllers\Gestion\Admin\ApplyBasePriceController;
 use App\Http\Controllers\Gestion\Admin\BranchController;
 use App\Http\Controllers\Gestion\Admin\BranchPriceController;
+use App\Http\Controllers\Gestion\Admin\CashPrintController as AdminCashPrintController;
 use App\Http\Controllers\Gestion\Admin\CashSessionController as AdminCashSessionController;
 use App\Http\Controllers\Gestion\Admin\PosSettingsController;
 use App\Http\Controllers\Gestion\Admin\PriceController;
 use App\Http\Controllers\Gestion\Admin\ProductController;
 use App\Http\Controllers\Gestion\Admin\SaleController as AdminSaleController;
+use App\Http\Controllers\Gestion\Admin\SalePrintController as AdminSalePrintController;
 use App\Http\Controllers\Gestion\Admin\SizeController;
+use App\Http\Controllers\Gestion\Admin\TicketSettingsController;
 use App\Http\Controllers\Gestion\Admin\ToppingController;
 use App\Http\Controllers\Gestion\Admin\UserController;
 use App\Http\Controllers\Gestion\Admin\UserPasswordResetController;
@@ -20,9 +23,12 @@ use App\Http\Controllers\Gestion\Auth\BranchSelectionController;
 use App\Http\Controllers\Gestion\Auth\ModeController;
 use App\Http\Controllers\Gestion\HomeController;
 use App\Http\Controllers\Gestion\Pos\CashMovementController;
+use App\Http\Controllers\Gestion\Pos\CashPrintController;
 use App\Http\Controllers\Gestion\Pos\CashSessionController;
 use App\Http\Controllers\Gestion\Pos\PosController;
 use App\Http\Controllers\Gestion\Pos\SaleController;
+use App\Http\Controllers\Gestion\Pos\SalePrintController;
+use App\Http\Controllers\Gestion\PrinterSettingsController;
 use App\Http\Controllers\RobotsController;
 use App\Models\CashSession;
 use App\Models\Sale;
@@ -69,6 +75,10 @@ Route::middleware(['auth', 'gestion.session'])->group(function () {
             ->middleware('can:delete,trustedDevice')
             ->name('trusted-devices.destroy');
     });
+
+    // Device print settings (TIC-08): the driver lives in the device's localStorage.
+    Route::get('/impresion', [PrinterSettingsController::class, 'show'])->name('printing.settings');
+    Route::get('/impresion/prueba', [PrinterSettingsController::class, 'test'])->name('printing.test');
 });
 
 /*
@@ -79,7 +89,8 @@ Route::middleware(['auth', 'gestion.session', 'branch.active', 'mode:sale'])->gr
     Route::post('/ventas', [PosController::class, 'store'])->name('pos.sales.store');
     Route::get('/ventas', [SaleController::class, 'index'])->name('pos.sales.index');
     Route::get('/ventas/{sale}', [SaleController::class, 'show'])->name('pos.sales.show');
-    Route::get('/ventas/{sale}/ticket', [SaleController::class, 'ticket'])->name('pos.sales.ticket');
+    Route::get('/ventas/{sale}/ticket', [SalePrintController::class, 'show'])->name('pos.sales.ticket');
+    Route::post('/ventas/{sale}/impresiones', [SalePrintController::class, 'store'])->name('pos.sales.prints.store');
     Route::post('/ventas/{sale}/anular', [SaleController::class, 'void'])->name('pos.sales.void');
 
     Route::get('/caja', [CashSessionController::class, 'current'])->name('pos.cash.current');
@@ -88,7 +99,8 @@ Route::middleware(['auth', 'gestion.session', 'branch.active', 'mode:sale'])->gr
     Route::post('/caja/movimientos', CashMovementController::class)->name('pos.cash.movements.store');
     Route::get('/caja/historial', [CashSessionController::class, 'history'])->name('pos.cash.history');
     Route::get('/caja/{cashSession}', [CashSessionController::class, 'show'])->name('pos.cash.show');
-    Route::get('/caja/{cashSession}/corte', [CashSessionController::class, 'print'])->name('pos.cash.print');
+    Route::get('/caja/{cashSession}/corte', [CashPrintController::class, 'show'])->name('pos.cash.print');
+    Route::post('/caja/{cashSession}/impresiones', [CashPrintController::class, 'store'])->name('pos.cash.prints.store');
 });
 
 /*
@@ -131,14 +143,20 @@ Route::middleware(['auth', 'gestion.session', 'role:admin', 'mode:admin'])
         // Cajas y ventas de todas las sucursales (CAJ-03, CAJ-08, ANU-02, REP-04).
         Route::get('cajas', [AdminCashSessionController::class, 'index'])->name('cash-sessions.index');
         Route::get('cajas/{anyCashSession}', [AdminCashSessionController::class, 'show'])->name('cash-sessions.show');
-        Route::get('cajas/{anyCashSession}/corte', [AdminCashSessionController::class, 'print'])->name('cash-sessions.print');
+        Route::get('cajas/{anyCashSession}/corte', [AdminCashPrintController::class, 'show'])->name('cash-sessions.print');
+        Route::post('cajas/{anyCashSession}/impresiones', [AdminCashPrintController::class, 'store'])->name('cash-sessions.prints.store');
         Route::post('cajas/{anyCashSession}/reabrir', [AdminCashSessionController::class, 'reopen'])->name('cash-sessions.reopen');
         Route::get('ventas', [AdminSaleController::class, 'index'])->name('sales.index');
         Route::get('ventas/{anySale}', [AdminSaleController::class, 'show'])->name('sales.show');
-        Route::get('ventas/{anySale}/ticket', [AdminSaleController::class, 'ticket'])->name('sales.ticket');
+        Route::get('ventas/{anySale}/ticket', [AdminSalePrintController::class, 'show'])->name('sales.ticket');
+        Route::post('ventas/{anySale}/impresiones', [AdminSalePrintController::class, 'store'])->name('sales.prints.store');
         Route::post('ventas/{anySale}/anular', [AdminSaleController::class, 'void'])->name('sales.void');
 
         // Ajustes del punto de venta (POS-05).
         Route::get('ajustes/pos', [PosSettingsController::class, 'edit'])->name('settings.pos.edit');
         Route::put('ajustes/pos', [PosSettingsController::class, 'update'])->name('settings.pos.update');
+
+        // Ticket texts and fiscal data (TIC-01, P-18).
+        Route::get('ajustes/ticket', [TicketSettingsController::class, 'edit'])->name('settings.ticket.edit');
+        Route::put('ajustes/ticket', [TicketSettingsController::class, 'update'])->name('settings.ticket.update');
     });

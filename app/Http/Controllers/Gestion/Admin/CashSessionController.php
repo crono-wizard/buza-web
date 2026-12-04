@@ -43,11 +43,6 @@ class CashSessionController extends Controller
         ]);
     }
 
-    public function print(CashSession $anyCashSession): View
-    {
-        return view('print.cash-report', ['report' => CashReport::for($anyCashSession), 'back' => route('admin.cash-sessions.show', $anyCashSession)]);
-    }
-
     public function reopen(CashSession $anyCashSession, ReopenCashSession $reopenCashSession): RedirectResponse
     {
         $reopenCashSession->handle(request()->user(), $anyCashSession);

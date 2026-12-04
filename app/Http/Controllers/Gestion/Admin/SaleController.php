@@ -40,11 +40,6 @@ class SaleController extends Controller
         ]);
     }
 
-    public function ticket(Sale $anySale): View
-    {
-        return view('print.ticket', ['sale' => $anySale->load(['items.toppings', 'user', 'branch']), 'back' => route('admin.sales.show', $anySale)]);
-    }
-
     public function void(VoidSaleRequest $request, Sale $anySale, VoidSale $voidSale): RedirectResponse
     {
         $voidSale->handle($request->user(), $anySale, $request->validated('void_reason'));

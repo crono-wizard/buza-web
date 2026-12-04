@@ -9,10 +9,7 @@
 
     <div class="flex flex-wrap items-center justify-between gap-4">
         <h1 class="text-2xl font-semibold text-slate-900">Caja en curso</h1>
-        <a href="{{ route('pos.cash.print', $session) }}"
-            class="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-5 text-base font-medium text-slate-700 hover:bg-slate-50">
-            Imprimir
-        </a>
+        <x-print-button :url="route('pos.cash.prints.store', $session)" job="cash_report" label="Imprimir corte" :primary="false" />
     </div>
 
     @if ($session->isStale())

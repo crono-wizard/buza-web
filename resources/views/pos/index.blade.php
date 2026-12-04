@@ -194,8 +194,9 @@
                 <p class="mt-1 text-3xl font-bold text-slate-900" x-text="resultFolio"></p>
                 <p class="mt-2 text-2xl font-semibold" x-text="resultTotalText"></p>
                 <p class="mt-2 text-2xl font-bold text-emerald-700" x-text="resultChangeText"></p>
+                <p class="mt-3 text-base text-red-700" x-show="hasPrintError" x-cloak x-text="printError" role="alert"></p>
                 <div class="mt-6 grid grid-cols-2 gap-3">
-                    <a x-bind:href="resultTicketUrl" target="_blank" rel="noopener" class="inline-flex min-h-14 items-center justify-center rounded-xl border border-slate-300 text-lg font-semibold text-slate-800">Imprimir</a>
+                    <button type="button" x-on:click="printAgain" x-bind:disabled="printing" x-text="printText" class="inline-flex min-h-14 items-center justify-center rounded-xl border border-slate-300 text-lg font-semibold text-slate-800 disabled:opacity-60">Imprimir</button>
                     <button type="button" x-on:click="newSale" class="inline-flex min-h-14 items-center justify-center rounded-xl bg-buza-blue text-lg font-semibold text-white">Nueva venta</button>
                 </div>
             </div>

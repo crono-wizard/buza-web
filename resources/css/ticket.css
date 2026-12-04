@@ -1,0 +1,72 @@
+/*
+ * Ticket pages (HtmlTicketRenderer, TIC-06): monospace text in the printable
+ * width of the paper (58 mm → 48 mm, 80 mm → 72 mm), page margins 0.
+ * No Tailwind: a small, predictable sheet that mirrors the ESC/POS layout.
+ */
+@page {
+    margin: 0;
+}
+
+html,
+body {
+    margin: 0;
+    padding: 0;
+    background: #fff;
+    color: #000;
+}
+
+.ticket {
+    box-sizing: border-box;
+    width: 48mm;
+    margin: 0 auto;
+    padding: 0 0 6mm;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 9pt;
+    line-height: 1.35;
+}
+
+.ticket--80 {
+    width: 72mm;
+}
+
+.ticket + .ticket {
+    break-before: page;
+}
+
+.ticket__line {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.ticket__center {
+    text-align: center;
+}
+
+.ticket__bold {
+    font-weight: bold;
+}
+
+.ticket__row {
+    display: flex;
+    justify-content: space-between;
+    gap: 1ch;
+}
+
+.ticket__row > span:last-child {
+    flex-shrink: 0;
+}
+
+.ticket__separator {
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.ticket__logo {
+    display: block;
+    width: 60px;
+    height: 60px;
+    margin: 0 auto 4px;
+    border-radius: 50%;
+    object-fit: cover;
+}

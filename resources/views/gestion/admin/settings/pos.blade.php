@@ -3,6 +3,8 @@
 @section('title', 'Ajustes del punto de venta · BUZA Gestión')
 
 @section('page')
+    @include('gestion.admin.settings._tabs')
+
     <section class="mx-auto max-w-xl rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
         <h1 class="text-xl font-semibold text-slate-900">Ajustes del punto de venta</h1>
 

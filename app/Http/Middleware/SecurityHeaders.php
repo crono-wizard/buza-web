@@ -33,7 +33,9 @@ class SecurityHeaders
         $response = $next($request);
 
         $headers = $response->headers;
-        $headers->set('X-Frame-Options', 'DENY');
+        // Ticket pages (HtmlTicketRenderer) are printed from a same-origin hidden iframe (§8.2).
+        $sameOriginFrame = $headers->get('X-Frame-Options') === 'SAMEORIGIN';
+        $headers->set('X-Frame-Options', $sameOriginFrame ? 'SAMEORIGIN' : 'DENY');
         $headers->set('X-Content-Type-Options', 'nosniff');
         $headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
 
@@ -42,7 +44,7 @@ class SecurityHeaders
         }
 
         if (! $this->isDebugErrorPage($response)) {
-            $headers->set('Content-Security-Policy', $this->contentSecurityPolicy());
+            $headers->set('Content-Security-Policy', $this->contentSecurityPolicy($sameOriginFrame));
         }
 
         return $response;
@@ -59,9 +61,13 @@ class SecurityHeaders
             && ($response->exception ?? null) !== null;
     }
 
-    private function contentSecurityPolicy(): string
+    private function contentSecurityPolicy(bool $sameOriginFrame): string
     {
         $directives = self::CSP;
+
+        if ($sameOriginFrame) {
+            $directives['frame-ancestors'] = ["'self'"];
+        }
 
         // Local `npm run dev`: allow the Vite dev server and the styles it injects.
         if (app()->isLocal() && Vite::isRunningHot()) {
