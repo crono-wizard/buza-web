@@ -2,8 +2,10 @@
 
 namespace App\Actions\Users;
 
+use App\Enums\ActivityAction;
 use App\Enums\LoginEvent;
 use App\Models\User;
+use App\Services\Audit\ActivityLogger;
 use App\Services\Auth\LoginLogger;
 use App\Services\Auth\TrustedDevices;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +26,7 @@ class ResetTwoFactor
         private DisableTwoFactorAuthentication $disable,
         private LoginLogger $logger,
         private TrustedDevices $trustedDevices,
+        private ActivityLogger $activity,
     ) {}
 
     public function handle(User $user, string $source, ?string $ip = null): void
@@ -39,6 +42,7 @@ class ResetTwoFactor
             DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
 
             $this->logger->record(LoginEvent::TwoFactorReset, $user, null, $ip, $source);
+            $this->activity->log(ActivityAction::UserTwoFactorReset, $user, ['source' => $source]);
         });
     }
 }

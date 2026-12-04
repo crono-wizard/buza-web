@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Enums\Role;
+use App\Models\Branch;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -36,6 +37,44 @@ class UserFactory extends Factory
             'must_change_password' => false,
             'remember_token' => Str::random(10),
         ];
+    }
+
+    /**
+     * A staff user always works in a branch (AUT-04): unless a state below says
+     * otherwise, each staff gets a new active branch. Admins get none.
+     */
+    public function configure(): static
+    {
+        return $this->afterCreating(function (User $user) {
+            if (! $user->isAdmin() && $user->branches()->doesntExist()) {
+                $user->branches()->attach(Branch::factory()->create());
+            }
+        });
+    }
+
+    /**
+     * Assigns exactly these branches instead of the default one. They are
+     * attached as factory children, which run before afterCreating, so the
+     * default branch of configure() is never created.
+     */
+    public function forBranches(Branch ...$branches): static
+    {
+        if ($branches === []) {
+            return $this->withoutBranch();
+        }
+
+        return $this->hasAttached(collect($branches), relationship: 'branches');
+    }
+
+    /** A staff user with no branch at all (rejected at login, AUT-04). */
+    public function withoutBranch(): static
+    {
+        return $this->afterCreating(fn (User $user) => $user->branches()->detach());
+    }
+
+    public function canRecordCashMovements(): static
+    {
+        return $this->state(fn () => ['can_record_cash_movements' => true]);
     }
 
     public function admin(): static

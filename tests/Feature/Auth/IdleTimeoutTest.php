@@ -8,6 +8,11 @@ use App\Models\User;
  * AUT-06: idle timeout per role (staff 120 min, admin 30 min, configurable).
  */
 
+// The middleware compares now() in seconds: with the real clock, a second
+// ticking between the first request and travel() turns "30 minutes" into
+// 1801 s and the session expires at the limit. Every test starts frozen.
+beforeEach(fn () => $this->freezeTime());
+
 function visitHome()
 {
     return test()->get(gestion('/'));

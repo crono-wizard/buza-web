@@ -46,20 +46,23 @@ Sin capa Repository: Eloquent cumple ese rol. Se justificaría solo si una consu
 ```
 app/
   Actions/
-    Auth/            SelectActiveBranch, SwitchToSaleMode, SwitchToAdminMode
+    Auth/            SelectActiveBranch, SwitchToAdminMode (a Venta se entra eligiendo sucursal)
     Branches/        CreateBranch, UpdateBranch
-    Users/           CreateUser, UpdateUser, ResetPassword, SetTemporaryPassword, ResetTwoFactor, DeactivateUser
-    Catalog/         CreateSize, UpdateSize, CreateTopping, UpdateTopping, CreateProduct, UpdateProduct
-    Pricing/         UpdateBasePrices, SetBranchOverride, ApplyBasePriceToAllBranches
+    Users/           CreateUser, UpdateUser, ResetPassword, SetTemporaryPassword, ResetTwoFactor, DeactivateUser,
+                     ReactivateUser
+    Catalog/         CreateProduct, CreateSize (con sus 4 precios base), SaveTopping (alta y edición con categorías);
+                     editar producto o tamaño es un update directo en el controlador
+    Pricing/         UpdateBasePrices, SetBranchPrices, ApplyBasePriceToAllBranches
     CashSessions/    OpenCashSession, CloseCashSession, ReopenCashSession, AdjustCashSession,
                      RecordCashMovement
-    Sales/           CompleteSale, VoidSale, RecordPrint
+    Sales/           CompleteSale, VoidSale
+    Printing/        RecordPrint
     ManualSales/     IssueManualFolioBatch, CaptureManualSale
     Settings/        UpdateSiteSettings, UpdateTicketSettings, UpdatePosSettings
     Site/            StoreSlider, UpdateSlider, StoreGalleryImage
-  Console/Commands/  CreateAdmin, ResetPassword, ResetTwoFactor, UnlockLogin, ImportLegacy
-  Data/              Objetos inmutables (readonly): OrderLineInput, OrderInput, CalculatedLine, CalculatedOrder,
-                     TicketDocument
+  Console/Commands/  CreateAdmin, ResetPassword, ResetTwoFactor, UnlockLogin, ImportLegacyCatalog, ImportLegacy
+  Data/              Objetos inmutables (readonly): PriceQuote, PriceRow, OrderLineInput, OrderInput, CalculatedLine,
+                     CalculatedOrder, TicketDocument
   Enums/             Role, AppMode, ToppingMode, PaymentMethod, DiscountType, SaleStatus, PrintType,
                      PrintDriver, CashMovementType, CashSessionOrigin, LoginEvent
   Events/            SaleCompleted, SaleVoided, CashSessionOpened, CashSessionClosed
@@ -72,35 +75,44 @@ app/
                      TrustedDeviceController
       Site/          HomeController, ProductController, BranchController, GalleryController, AboutController
       Gestion/
-        Auth/        BranchSelectionController, ModeController, ForcedPasswordChangeController
-        Pos/         PosController, SaleController, TicketController, CashSessionController,
-                     CashMovementController, PrinterSettingsController
+        Auth/        BranchSelectionController, ModeController
+        PrinterSettingsController (/impresion)
+        Pos/         PosController, SaleController, SalePrintController, CashSessionController,
+                     CashPrintController, CashMovementController
         Admin/       DashboardController, ReportController, BranchController, UserController,
+                     UserStatusController, UserPasswordResetController, UserTwoFactorResetController,
                      ProductController, SizeController, ToppingController, PriceController,
-                     BranchPriceController, ManualFolioBatchController, ManualSaleController,
+                     BranchPriceController, ApplyBasePriceController, ManualFolioBatchController, ManualSaleController, SalePrintController, CashPrintController,
+                     TicketSettingsController,
                      SliderController, GalleryController, SiteSettingsController, PosSettingsController,
                      LoginLogController, ActivityLogController, CashSessionAdminController
-    Middleware/      EnsureActiveBranch, EnsureMode, RequireTwoFactorForAdmins, EnsurePasswordChanged,
-                     NoIndex, SecurityHeaders
-    Requests/        Por caso de uso (StoreSaleRequest, StoreCashMovementRequest, CaptureManualSaleRequest, …)
+    Middleware/      ResolveBranchContext, EnsureActiveBranch, EnsureMode, EnsureRole, RequireTwoFactorForAdmins,
+                     EnsurePasswordChanged, EnsureUserIsActive, EnforceIdleTimeout, NoIndex, SecurityHeaders
+    Requests/        Por caso de uso (SelectBranchRequest, Admin/BranchRequest, Admin/UserRequest,
+                     StoreSaleRequest, …)
   Models/
     Concerns/        BelongsToBranch (trait: scope + asignación de branch_id)
     Scopes/          BranchScope
   Policies/          TrustedDevicePolicy, SalePolicy, CashSessionPolicy, CashMovementPolicy, BranchPolicy, UserPolicy, …
   Services/
     Auth/            LoginLogger, LoginRateLimiter, TrustedDevices
-    Branches/        BranchContext (sucursal activa + modo; singleton por request)
-    Pricing/         PriceResolver, OrderCalculator, DiscountAllocator, DiscountLimit
+    Branches/        BranchContext (sucursal activa; el modo se deriva de ella; scoped por request)
+    Users/           AdminGuard (nunca sin un admin activo)
+    Pricing/         Money (centavos enteros), PriceResolver, OrderCalculator, DiscountAllocator, DiscountLimit
     Sales/           FolioGenerator, ManualFolioGenerator
     CashSessions/    CashSessionScope (interfaz), PerBranchDailyScope, PerCashierDailyScope,
                      CashSessionSummaryBuilder
-    Printing/        TicketDocumentBuilder (venta/corte → TicketDocument),
-                     HtmlTicketRenderer, EscPosTicketRenderer, ManualPadPdfRenderer
-    Legacy/          LegacyImporter, LegacyFolioClassifier, LegacyToppingMapper
-    Reports/         RevenueReport, ProductMixReport, DiscountReport
+    Printing/        TicketDocumentBuilder (venta → TicketDocument), CashReportDocumentBuilder (corte),
+                     SaleDocuments, TicketLayout, TicketLogo, HtmlTicketRenderer, EscPosTicketRenderer,
+                     PrintJob; futuro: ManualPadPdfRenderer
+    Legacy/          LegacyDatabase (copia en solo lectura), LegacyName (normalización), LegacyCatalogImporter,
+                     LegacyCatalogReport; futuro: LegacyImporter, LegacyFolioClassifier, LegacyToppingMapper
+    Reports/         CompletedSales, SalesReport, ProductMixReport, DiscountReport, CashSessionsReport, SalesCsvExporter
     Images/          ImageProcessor
     Audit/           ActivityLogger
   Providers/         AppServiceProvider (bindings: CashSessionScope, BranchContext), FortifyServiceProvider
+  Support/           UniqueSlug (slug único para sucursales y productos)
+  View/Components/   GestionNav (navegación de gestión: sucursal, modo y menú por rol)
 bootstrap/app.php    Registro de rutas por dominio y middleware
 config/buza.php      Dominios, regla de caja, tiempos de inactividad, tamaños de imagen, ticket
 database/
@@ -111,21 +123,21 @@ resources/
     app.js           Arranque de Alpine (build CSP) y registro de componentes
     components/      Alpine.data(): posOrder, discountForm, paymentForm, cashMovementForm, …
     printing/        index.js (elige driver), browser-driver.js, rawbt-driver.js, qztray-driver.js (futuro)
+  css/ticket.css     Hoja de las páginas de ticket (sin Tailwind)
   views/
-    layouts/         site.blade.php, gestion.blade.php, ticket.blade.php
+    layouts/         site.blade.php, gestion.blade.php (base), app.blade.php (gestión con navegación), ticket.blade.php (sin JS)
     components/      Componentes Blade reutilizables
     errors/          layout + 403, 404, 419, 429, 500, 503, 4xx, 5xx (layout según dominio, §10)
     site/            home, products, branches, gallery, about
     gestion/
-      auth/          login, forgot-password, reset-password, two-factor-challenge, two-factor-setup,
-                     select-branch, change-password
+      auth/          select-branch (login, 2FA y contraseña viven en views/auth)
       pos/           index, partials/
       cash/          current, history, show, movements
       sales/         index, show
       printing/      settings
       admin/         dashboard, reports/, branches/, users/, catalog/, prices/, manual-sales/, site/,
                      settings/, logs/
-    tickets/         customer, cash-copy, cash-report (HTML)
+    tickets/         document (HTML de cualquier TicketDocument)
     pdf/             manual-pad (talonario)
 routes/  site.php, gestion.php, console.php
 tests/
@@ -195,76 +207,86 @@ Middleware global (ambos dominios, incluidos `/up`, errores y 404), registrado c
 | GET/POST | `/user/confirm-password` | `password.confirm` / `password.confirm.store` | `auth` (Fortify; vista propia) |
 | POST/DELETE | `/user/two-factor-authentication`, `/user/confirmed-two-factor-authentication`, `POST /user/two-factor-recovery-codes` | (Fortify) | `auth`, `password.confirm`. `DELETE` (desactivar) exige el gate `disable-own-two-factor`: 403 para admin |
 | GET | `/contrasena` | `password.change` | `auth`, `gestion.session` (vista; el formulario envía a `PUT /user/password` de Fortify, `user-password.update`) |
-| GET/POST | `/sucursal` | `branch.select` | `auth`, `2fa`, `password.changed` |
-| POST | `/modo/venta` | `mode.sale` | `auth`, `role:admin` |
-| POST | `/modo/administracion` | `mode.admin` | `auth`, `role:admin` |
+| GET/POST | `/sucursal` | `branch.select` / `branch.select.store` | `auth`, `gestion.session` (`SelectBranchRequest`; sucursal ajena o inactiva → 403). Staff con varias sucursales; el admin entra aquí a modo Venta. Regenera la sesión |
+| POST | `/modo/administracion` | `mode.admin` | `auth`, `gestion.session`, `role:admin`. Regenera la sesión |
 | GET | `/robots.txt` | `gestion.robots` | `RobotsController@gestion`: `Disallow: /` en todo entorno |
 
 Grupo base de la app: `auth` y `gestion.session` (que incluye el 2FA obligatorio para admin).
 
-`gestion.session` (grupo definido en `bootstrap/app.php`), en este orden: `EnsureUserIsActive` (AUT-09), `EnforceIdleTimeout` (AUT-06), `EnsurePasswordChanged` (AUT-08), `RequireTwoFactorForAdmins` (AUT-03). Se aplica también a todas las rutas de Fortify (`fortify.middleware = ['web', 'gestion.session']`), así que un usuario con contraseña temporal no puede usar ni las rutas de 2FA de Fortify; cada middleware no hace nada con invitados. Con `must_change_password` solo se permiten `password.change`, `user-password.update` y `logout`. Un admin sin 2FA confirmado solo accede a `two-factor.setup`, a las rutas 2FA de Fortify (salvo `two-factor.disable`), a la confirmación de contraseña, a `password.change`/`user-password.update` y a `logout`; todo lo demás redirige a `/seguridad/2fa`.
+`gestion.session` (grupo definido en `bootstrap/app.php`), en este orden: `EnsureUserIsActive` (AUT-09), `EnforceIdleTimeout` (AUT-06), `EnsurePasswordChanged` (AUT-08), `RequireTwoFactorForAdmins` (AUT-03), `ResolveBranchContext` (AUT-04, AUT-05; §5). Los cinco van en la lista de prioridad de middleware **antes de `SubstituteBindings`** (`prependToPriorityList` en `bootstrap/app.php`): `{sale}` y `{cashSession}` se resuelven con `BranchScope`, que necesita la sucursal activa ya cargada; sin eso, en producción (contexto vacío en cada petición) todo modelo con scope daba 404 (corregido el 2026-12-03, `RouteBindingTest`). Se aplica también a todas las rutas de Fortify (`fortify.middleware = ['web', 'gestion.session']`), así que un usuario con contraseña temporal no puede usar ni las rutas de 2FA de Fortify; cada middleware no hace nada con invitados. Con `must_change_password` solo se permiten `password.change`, `user-password.update` y `logout`. Un admin sin 2FA confirmado solo accede a `two-factor.setup`, a las rutas 2FA de Fortify (salvo `two-factor.disable`), a la confirmación de contraseña, a `password.change`/`user-password.update` y a `logout`; todo lo demás redirige a `/seguridad/2fa`.
 
 **Dispositivo** — grupo base (cualquier rol, sin sucursal requerida)
 
 | Método | URL | Nombre |
 |---|---|---|
 | GET | `/impresion` | `printing.settings` (elige driver; guarda en `localStorage`) |
-| GET | `/impresion/prueba` | `printing.test` (`?formato=html|escpos`) |
+| GET | `/impresion/prueba` | `printing.test` (`?formato=html|escpos`; ancho de la sucursal activa o 58; no se registra) |
 
 **Operación** — grupo + `branch.active`, `mode:sale`
 
 | Método | URL | Nombre |
 |---|---|---|
-| GET | `/` | `pos.index` (redirige a abrir caja si no hay sesión; bloquea si hay sesión de día anterior abierta) |
-| POST | `/ventas` | `sales.store` |
-| GET | `/ventas` | `sales.index` (de la sesión abierta / del día) |
-| GET | `/ventas/{sale}` | `sales.show` |
-| GET | `/ventas/{sale}/ticket` | `sales.ticket` (`?tipo=cliente|caja|reimpresion`, `&formato=html|escpos`; `escpos` devuelve JSON `{data: base64}`) |
-| GET | `/ventas/{sale}/ticket-doble` | `sales.ticket.double` (ESC/POS cliente + corte + caja en un solo payload) |
-| POST | `/ventas/{sale}/impresiones` | `sales.prints.store` (tipo + driver) |
-| POST | `/ventas/{sale}/anular` | `sales.void` |
-| GET | `/caja` | `cash-sessions.current` |
-| GET/POST | `/caja/abrir` | `cash-sessions.create` / `.store` |
-| GET/POST | `/caja/cerrar` | `cash-sessions.close` / `.close.store` |
-| GET/POST | `/caja/movimientos` | `cash-movements.index` / `.store` |
-| GET | `/caja/historial` | `cash-sessions.index` |
-| GET | `/caja/{cashSession}` | `cash-sessions.show` |
-| GET | `/caja/{cashSession}/corte` | `cash-sessions.report` (`?formato=html|escpos`) |
+| GET | `/` | `gestion.home` → `PosController@index` en modo Venta (pide abrir caja si no hay sesión; bloquea si la abierta es de un día anterior); en Administración, el panel (REP-01/02) |
+| POST | `/ventas` | `pos.sales.store` (JSON; responde folio, ticket y la siguiente clave de idempotencia) |
+| GET | `/ventas` | `pos.sales.index` (de la sesión abierta) |
+| GET | `/ventas/{sale}` | `pos.sales.show` |
+| GET | `/ventas/{sale}/ticket` | `pos.sales.ticket` (HTML, `?tipo=cliente|caja|reimpresion`, default `reimpresion`; sin efectos) |
+| POST | `/ventas/{sale}/impresiones` | `pos.sales.prints.store` (JSON `{job: original|reprint, driver: browser|rawbt}`; registra `print_logs` y responde URLs HTML o ESC/POS base64) |
+| POST | `/ventas/{sale}/anular` | `pos.sales.void` |
+| GET | `/caja` | `pos.cash.current` (corte en curso, movimientos y cierre) |
+| POST | `/caja/abrir` | `pos.cash.open` |
+| POST | `/caja/cerrar` | `pos.cash.close` |
+| POST | `/caja/movimientos` | `pos.cash.movements.store` |
+| GET | `/caja/historial` | `pos.cash.history` |
+| GET | `/caja/{cashSession}` | `pos.cash.show` |
+| GET | `/caja/{cashSession}/corte` | `pos.cash.print` (HTML del corte; sin efectos) |
+| POST | `/caja/{cashSession}/impresiones` | `pos.cash.prints.store` (`job: cash_report`) |
+
+`{sale}` y `{cashSession}` se resuelven con `BranchScope`: de otra sucursal = 404. Las rutas de admin usan `{anySale}` y `{anyCashSession}` (`Route::bind` con `acrossBranches()`), explícitamente sin el scope.
 
 **Administración** — grupo + `role:admin`, `mode:admin`, prefijo `/admin`, nombres `admin.*`
 
 | URL | Recurso |
 |---|---|
-| `/admin` | Dashboard: ingresos por día, por sucursal o total. |
-| `/admin/reportes/ingresos`, `/admin/reportes/productos`, `/admin/reportes/descuentos` | Reportes (filtros sucursal / rango / incluir legacy). |
-| `/admin/cajas`, `/admin/cajas/{cashSession}`, `POST /admin/cajas/{cashSession}/reabrir` | Sesiones de todas las sucursales; reabrir solo la última del día. |
-| `/admin/ventas`, `POST /admin/ventas/{sale}/anular` | Ventas de todas las sucursales (incluye anular después del cierre). |
+| `/` en modo Administración | Panel: ingresos por día y métricas del periodo, por sucursal o total (`?from&to&branch_id`, default mes en curso). |
+| `/admin/reportes` (`admin.reports.index`), `/admin/reportes/productos` (`.products`), `/admin/reportes/descuentos` (`.discounts`) | Reportes (`?from&to&branch_id`; solo ventas completadas): índice con enlaces y descargas CSV; productos, tamaños, modalidades, top de toppings y por categoría (REP-03); descuentos por usuario y motivo y anulaciones (REP-05). Filtro de legacy (REP-06) pendiente (P-41). |
+| `GET /admin/reportes/exportar?tipo=ventas\|dias` (`admin.reports.export`) | CSV (REP-07) en `StreamedResponse`, recorrido por id en bloques (`lazyById`). |
+| `/admin/cajas`, `/admin/cajas/{anyCashSession}`, `/corte`, `POST /admin/cajas/{anyCashSession}/impresiones`, `POST /admin/cajas/{anyCashSession}/reabrir` (`admin.cash-sessions.*`) | REP-04: sesiones de todas las sucursales con la diferencia del corte vigente (`?filter=difference\|adjusted`) y resumen (faltantes, sobrantes, sin arqueo, ajustadas); reabrir solo la caja de hoy. |
+| `/admin/ventas`, `/admin/ventas/{anySale}`, `/ticket`, `POST /admin/ventas/{anySale}/impresiones`, `POST /admin/ventas/{anySale}/anular` (`admin.sales.*`) | Ventas de todas las sucursales (incluye anular después del cierre). |
 | `/admin/talonarios`, `POST /admin/talonarios`, `GET /admin/talonarios/{batch}/pdf` | Emitir y descargar talonarios. |
 | `/admin/ventas-manuales/capturar` (GET/POST) | Captura de ventas manuales. |
-| `/admin/sucursales` | Resource (sin destroy). |
-| `/admin/usuarios` + `POST {user}/reset-password`, `POST {user}/reset-2fa`, `PATCH {user}/estado` | Usuarios (incluye toggle de movimientos de efectivo). |
-| `/admin/productos`, `/admin/tamanos`, `/admin/toppings` | Catálogo (sin destroy; desactivar). |
-| `GET/PUT /admin/precios` | Matriz base (tamaño × modalidad, extras). |
-| `GET/PUT /admin/precios/sucursales/{branch}` | Overrides de una sucursal. |
-| `POST /admin/precios/aplicar-base` | Aplicar precio base a todas (alcance: una combinación o todo). |
-| `GET/PUT /admin/ajustes/pos` | Tope de descuento del staff. |
-| `GET/PUT /admin/ajustes/ticket` | Leyenda, razón social, RFC, pie. |
+| `/admin/sucursales` (`admin.branches.*`) | Resource sin `show` ni destroy (`/crear`, `/{branch}/editar`); baja lógica con "Activa". |
+| `/admin/usuarios` (`admin.users.*`) + `PATCH {user}/estado`, `POST {user}/restablecer-contrasena`, `POST {user}/quitar-2fa` | Usuarios sin `show` ni destroy (incluye sucursales y permiso de movimientos de efectivo). |
+| `/admin/categorias` (`admin.categories.*`) | Categorías de producto (CAT-07, P-42): resource sin `show` ni destroy; nombre, orden, activa. Las nuevas son de precio por producto. |
+| `/admin/productos` (`admin.products.*`, `?categoria={id}` al crear), `/admin/tamanos` (`admin.sizes.*`), `/admin/toppings` (`admin.toppings.*`, filtro `?categoria=sweet\|healthy`) | Catálogo: resource sin `show` ni destroy; desactivar. Productos agrupados por categoría con "Sin precio"; producto y tamaño con "Sucursales donde se vende" (CAT-09). Un tamaño nuevo trae el precio de cada modalidad que vende ("Se vende"); después se editan en `/admin/precios`. |
+| `GET/PUT /admin/precios` (`admin.prices.edit` / `.update`) | Matriz base (precio, incluidos y "Se vende" por tamaño × modalidad: `size_prices[id][sold]`, `new_prices[size][mode]`), extras por categoría (nombre y precio), precio base de productos fijos (`product_prices[id]`, vacío = sin precio) y cuántas sucursales tienen precio propio de cada uno. Quitar una modalidad pide confirmación (`basePricesForm`). |
+| `GET/PUT /admin/precios/sucursales/{branch}` (`admin.branch-prices.*`) | Base, precio de la sucursal y precio que se cobra (tamaños, extras y productos fijos disponibles en la sucursal); resalta los distintos. Vacío o igual al base = sin override. |
+| `POST /admin/precios/aplicar-base` (`admin.prices.apply-base`) | Aplicar precio base a todas: `size_price_id` (una combinación), `topping_category_id` (un extra), `product_id` (un producto fijo; rechazado sin precio base) o nada (todos, salvo los overrides de productos sin precio base). Con confirmación (`confirmSubmit`). |
+| `GET/PUT /admin/ajustes/pos` (`admin.settings.pos.*`) | Tope de descuento del staff (`settings.pos.discount_max_percent`; vacío = sin tope). |
+| `GET/PUT /admin/ajustes/ticket` (`admin.settings.ticket.*`) | Mensaje de despedida, leyenda legal, razón social, RFC (vacío = no se imprime). |
 | `/admin/sitio/sliders`, `/admin/sitio/galeria` | Resource con reordenamiento. |
 | `GET/PUT /admin/sitio/ajustes` | Logo, redes, WhatsApp, Nosotros, mostrar precios. |
-| `/admin/bitacora/accesos`, `/admin/bitacora/actividad` | Solo lectura con filtros. |
+| `/admin/bitacora/actividad` (`admin.activity.index`), `/admin/bitacora/accesos` (`admin.logins.index`) | Solo lectura, 50 por página, en pestañas. Actividad: `?from&to&branch_id&user_id&entity&action`; accesos: `?from&to&branch_id&user_id&event`. |
 
 ## 5. Contexto de sucursal y modos
 
-`BranchContext` (singleton por request, registrado en `AppServiceProvider`) expone:
-- `branch(): ?Branch` — sucursal activa.
-- `mode(): AppMode` — `Admin` | `Sale`.
-- `set(Branch $branch, AppMode $mode)` / `clear()` / `runFor(Branch $branch, Closure $fn)` (para Actions de administración que operan en una sucursal concreta: captura manual, migración).
+`BranchContext` (`scoped` en `AppServiceProvider`: una instancia por request) expone:
+- `branch(): ?Branch` / `branchId(): ?int` — sucursal activa.
+- `mode(): AppMode` — se **deriva** de la sucursal: con sucursal `Sale`, sin ella `Admin` (solo un admin puede estar sin sucursal).
+- `set(Branch)` / `clear()` (escriben la sesión), `hydrate(?Branch)` (solo memoria, lo usa el middleware) y `runFor(Branch $branch, Closure $fn)` (para Actions de administración que operan en una sucursal concreta: captura manual, migración; restaura en `finally`).
 
-Se persiste en la sesión (`active_branch_id`, `app_mode`) y se hidrata en el middleware `EnsureActiveBranch`, que además **revalida en cada request** que el usuario siga teniendo acceso a esa sucursal y que esté activa.
+En la sesión solo se guarda `active_branch_id`. El middleware `ResolveBranchContext` (último de `gestion.session`) lo hidrata y **revalida en cada request** con `User::canUseBranch()` (existe, está activa y, si es staff, está asignada); si ya no vale, la quita y avisa. Después aplica AUT-04 al staff sin sucursal válida:
+- 0 sucursales activas asignadas → cierra la sesión y vuelve al login con "No tienes una sucursal asignada. Contacta al administrador."
+- 1 → la elige automáticamente (`SelectActiveBranch`).
+- varias → redirige a `/sucursal`; mientras tanto solo puede usar `/sucursal`, `logout`, cambio de contraseña, confirmación de contraseña y rutas de 2FA y dispositivos.
+
+`SelectActiveBranch` escribe además la sucursal en la fila de `login_logs` del login actual (su id queda en la sesión como `login_log_id`).
+
+Middlewares de ruta: `branch.active` (sin sucursal → `/sucursal`), `mode:sale|admin` (modo distinto → `/` con aviso) y `role:admin` (403).
 
 Reglas:
 - **Staff**: modo siempre `Sale`. La sucursal activa debe estar en `branch_user`. Cambiar de sucursal = volver a `/sucursal` (solo si tiene varias).
-- **Admin**: entra en `Admin` sin sucursal. En `Sale` elige cualquier sucursal activa y usa (o abre) la sesión de caja de esa sucursal. Al volver a `Admin` se limpia la sucursal.
+- **Admin**: entra en `Admin` sin sucursal y sin filas en `branch_user`. Pasa a `Sale` eligiendo cualquier sucursal activa en `/sucursal` (no hay `/modo/venta`) y usa (o abre) la sesión de caja de esa sucursal. `POST /modo/administracion` limpia la sucursal.
 - `BranchScope` usa `BranchContext`. Sin sucursal activa: `whereRaw('1 = 0')` (falla cerrado). Los servicios de reportes de administración usan `withoutGlobalScope(BranchScope::class)` de forma explícita y aplican su propio filtro de sucursal.
 - `BelongsToBranch` asigna `branch_id` al crear y lanza excepción si se intenta escribir en una sucursal distinta de la activa.
 
@@ -343,6 +365,14 @@ sequenceDiagram
 
 Estas funciones son puras (sin BD) y tienen pruebas unitarias con los casos del legacy.
 
+Implementado (módulo de caja y POS): `DiscountCalculator` (`total`, `allocate`, `cap`) reúne lo que aquí se llamaba `DiscountAllocator` y `DiscountLimit`; `CalculatedOrder::calculate()` es el `OrderCalculator`; `Payment::resolve()` aplica el punto 7 (en pago mixto ambas partes > 0). El porcentaje se calcula en centavos enteros: `intdiv(subtotal_centavos × pct_centésimas + 500000, 1000000)` pesos. `OrderBuilder` valida las líneas contra el catálogo activo y `CompleteSale` hace el flujo de §7.1 (sin bitácora ni impresión todavía). El componente `posOrder` repite el cálculo solo para mostrarlo.
+
+Implementado (módulo de catálogo y precios):
+- `Money` (`app/Services/Pricing`): importe en centavos enteros; se construye desde los `DECIMAL` como texto (`Money::of('85.50')`) y vuelve como `"85.50"` (`toDecimal()`) o `"$85.50"` (`format()`). Nunca `float`; el único redondeo desde `REAL` está en `LegacyDatabase::money()`.
+- `PriceQuote::calculate()` (pura): precio de un helado = precio de tamaño × modalidad + Σ extras × precio de extra; rechaza extras de categorías que la modalidad no admite (`none` ninguna, `mixed` ambas) y cantidades negativas.
+- `PriceResolver` (con BD): `quote(Branch, Size, ToppingMode, extras)` aplica override o base; `extraPrices()`, `sizeRows()` y `extraRows()` (filas base / override / efectivo de la pantalla PRE-04). Que el tamaño o topping estén activos lo valida el POS.
+- Productos de precio fijo (P-42): `PriceResolver::productPrice(Branch, Product): ?Money` (override, si no base, si no `null` = no se vende), `productPrices()` (varios) y `productRows()` (pantalla de la sucursal; `PriceRow::$base` puede ser nulo). Una línea fija es un `FixedQuote` (precio × cantidad, sin extras); `CalculatedOrder::calculate()` recibe `PriceQuote|FixedQuote` y el descuento se prorratea igual entre todas las líneas (`DiscountCalculator` sin cambios). `itemsCount()` cuenta solo helados (`sales.items_count`) y `otherPiecesCount()` las piezas fijas. `OrderBuilder` acepta líneas `kind: fixed` (`product_id`, `quantity` 1–99, nota opcional) y valida para toda línea producto y categoría activos y disponibles en la sucursal (`availableIn`), y para helados además que el producto sea de Helados y el tamaño esté disponible. `PosCatalog` envía `tabs` (una por categoría activa; las fijas con sus productos y precio efectivo o `null`). `CompleteSale` guarda `kind`, `category_id` y `category_name` en cada línea.
+
 ### 7.3 Sesión de caja y regla de alcance
 
 ```php
@@ -355,7 +385,7 @@ interface CashSessionScope
 
 - `PerBranchDailyScope` (vigente): `branch:{id}`.
 - `PerCashierDailyScope` (futura): `branch:{id}:user:{id}`.
-- Se elige en `config/buza.php` (`cash_session.scope`) y se enlaza en `AppServiceProvider`. Cambiar la regla = cambiar la configuración; las constraints `UNIQUE(open_scope_key)` y `UNIQUE(scope_key, business_date)` siguen siendo válidas.
+- Se enlaza en `AppServiceProvider` (`CashSessionScope` → `PerBranchDailyScope`); `CurrentCashSession` busca la abierta y la del día. Cambiar la regla = cambiar la configuración; las constraints `UNIQUE(open_scope_key)` y `UNIQUE(scope_key, business_date)` siguen siendo válidas.
 - `OpenCashSession`: exige fondo (≥ 0); traduce el `QueryException` de clave duplicada a un mensaje ("Ya hay una caja abierta en esta sucursal" / "La caja de hoy ya se cerró; solo un admin puede reabrirla").
 - Bloqueo por sesión vieja: si existe una sesión abierta con `business_date` anterior a hoy, `pos.index` y `sales.store` responden con la pantalla "Cierra la caja del día anterior" (sin cierre automático).
 - `RecordCashMovement`: bloquea la sesión (`FOR UPDATE`), verifica que esté abierta y la Policy, guarda el movimiento y la bitácora.
@@ -365,6 +395,7 @@ interface CashSessionScope
 - Ajuste vigente = el más reciente con `reason <> 'reopened'` posterior al cierre actual.
 - Vista del corte (admin): sección "Historial de cierres" con los cierres reemplazados por reaperturas (filas `reopened`).
 - Vista e impresión del corte: si hay ajuste, se muestra la etiqueta "Ajustado", el corte original, el ajuste vigente y la diferencia por total (`ajuste − original`), más la lista de ajustes con motivo y venta. El ticket ESC/POS del corte incluye la misma sección.
+- Implementado: anulada "después del cierre" = anulada que no estaba en el `summary` del corte original. `CashReport` arma lo que muestra la vista (en curso, original, ajuste vigente, cierres reemplazados). `CashSessionClosed` y la bitácora quedan para el módulo BIT.
 - Sesiones `origin = manual_capture` no tienen corte original: `CaptureManualSale` actualiza sus totales directamente.
 
 ### 7.4 Talonario y captura de ventas manuales
@@ -381,26 +412,26 @@ Sin cambios de esquema en ventas: se agregan tablas de stock y listeners `Decrem
 ## 8. Impresión de tickets
 
 ### 8.1 Generación en servidor
-- `TicketDocumentBuilder` convierte una venta (cliente, copia de caja, reimpresión) o un corte en un `TicketDocument` neutral: lista de bloques (logo, texto centrado, línea separadora, fila clave/valor, texto en negrita, corte). Toma ancho de papel de la sucursal, leyenda y datos fiscales de `settings`.
-- `HtmlTicketRenderer` → vista Blade con CSS `@page { size: 58mm auto; margin: 0 }` y contenido a 48 mm (o 80/72 mm).
-- `EscPosTicketRenderer` → bytes ESC/POS con `mike42/escpos-php` sobre un `MemoryPrintConnector` (en memoria; `DummyPrintConnector` está deprecado desde la v5): inicialización, codificación de caracteres para acentos con la página de códigos **CP850**, logo rasterizado a 384 puntos de ancho (cacheado), 32 columnas en fuente A para 58 mm (48 para 80 mm), corte de papel si la impresora lo soporta. Se entrega como base64.
-- **Página de códigos (pendiente de validar en hardware)**: en la prueba de compatibilidad, el perfil `default` codifica á=`A0`, í=`A1`, ñ=`A4`, valores que coinciden en CP437 y CP850. Que la MP210 imprima correctamente los acentos con CP850 (incluidos É, Ñ, ü, ¿, ¡, cuyos códigos sí difieren entre páginas) **se valida con la MP210 real** usando la página de prueba de `/impresion`, antes de dar por cerrada la impresión. Si la impresora usa otra página, se ajusta el perfil de capacidades o se envía `ESC t n` explícito.
-- **Compatibilidad de `mike42/escpos-php`**: validada el 2026-11-29 con la **v5.0** en PHP 8.3 (`tests/Unit/Printing/EscPosLibraryTest.php` pasa con `--fail-on-deprecation`; requiere `ext-intl`, `ext-zlib` y GD para el logo). Se vuelve a validar en cada actualización mayor de la librería. Si en algún momento deja de ser compatible, se reemplaza por un generador ESC/POS propio en `app/Services/Printing` (comandos de inicialización, texto, alineación, negrita, raster de imagen `GS v 0` y corte) detrás de la misma interfaz del renderer, sin cambios para el resto de la app.
-- Ambos renderers consumen el mismo `TicketDocument`, así el contenido es idéntico en los dos formatos (DRY). Hay pruebas que comparan el texto de ambos.
+- `App\Data\TicketDocument` (título, ancho de papel 58|80, `columns()` 32|48) con una lista de `TicketBlock`: logo, texto (izquierda o centrado, negrita), fila (etiqueta a la izquierda, valor a la derecha) y separador (`-` o `=`). Los textos se normalizan a una línea y a signos de CP850 (`−` → `-`, `·` → `-`).
+- `App\Services\Printing\TicketDocumentBuilder`: `customer(sale, reprint)` (logo, BUZA, sucursal, dirección, teléfono, razón social y RFC opcionales, `** REIMPRESIÓN **`, `** ANULADA **`, folio, fecha y hora, Atendió, líneas numeradas con modalidad e incluidos, toppings, extras con importe, nota y subtotal; subtotal, descuento con % si aplica, TOTAL, pago con desglose de pago mixto y recibido/cambio; despedida y leyenda legal desde `settings`), `cashCopy(sale)` (copia de caja condensada del legacy: `CAJA  folio  hora`, `Nx Tamaño Producto`, toppings y extras por categoría, notas, pago, totales con motivo del descuento, Atendió; sin logo) y `testPage(ancho)`. `CashReportDocumentBuilder` arma el corte a partir de `CashReport`. `SaleDocuments` elige el documento por `PrintType`.
+- `HtmlTicketRenderer` → `tickets/document.blade.php` sobre `layouts/ticket.blade.php`: solo `resources/css/ticket.css` (entrada propia de Vite, sin Tailwind ni JS): `@page { margin: 0 }`, contenido de 48 mm (58) o 72 mm (80), Courier 9 pt. No fija `@page size` (P-40). Responde con `X-Frame-Options: SAMEORIGIN`; `SecurityHeaders` lo respeta y usa `frame-ancestors 'self'` solo en esas respuestas.
+- `EscPosTicketRenderer` → bytes ESC/POS con `mike42/escpos-php` sobre un `MemoryPrintConnector`: `initialize`, `ESC t 2` (CP850 en el perfil `default`), `TicketLayout` (filas con relleno exacto a 32/48 columnas contando caracteres, envoltura de palabras conservando la sangría), negrita/centrado, logo `GS v 0`, `feed(3)` y corte. `renderMany()` concatena documentos (cliente, corte, caja) y `base64()` los entrega. `TicketLogo` prepara el logo: invierte `public/images/logo.jpg` (líneas blancas → puntos negros) a 224 puntos y lo cachea en `storage/framework/cache`; sin GD o sin archivo, se omite.
+- **Página de códigos (pendiente de validar en hardware)**: los acentos se codifican en CP850 (á=`A0`, Ó=`E0`, É=`90`, Ñ=`A5`, ¿=`A8`, ¡=`AD`). Que la MP210 los imprima bien se valida con la página de prueba de `/impresion` antes de dar por cerrada la impresión. Si la impresora usa otra página, se cambia `EscPosTicketRenderer::CODE_PAGE` o el perfil de capacidades.
+- **Compatibilidad de `mike42/escpos-php`**: validada el 2026-11-29 con la **v5.0** en PHP 8.3 (`tests/Unit/Printing/EscPosLibraryTest.php` pasa con `--fail-on-deprecation`; requiere `ext-intl`, `ext-zlib` y GD para el logo). Se vuelve a validar en cada actualización mayor de la librería. Si en algún momento deja de ser compatible, se reemplaza por un generador ESC/POS propio en `app/Services/Printing` detrás de la misma interfaz del renderer.
+- Ambos renderers consumen el mismo `TicketDocument` (DRY); `HtmlTicketTest` compara el texto del HTML con el de `TicketLayout`.
+- Registro (TIC-04): `PrintJob` recibe `{job, driver}` (`PrintRequest`), registra un `print_logs` por documento con `RecordPrint` y responde `{driver, urls}` (navegador) o `{driver, escpos}` (RawBT). Se registra al pedir la impresión (P-40). Trabajos: `original` → `customer` + `cash_copy`; `reprint` → `reprint`; `cash_report` (solo en rutas de caja).
 
 ### 8.2 Drivers en el cliente (`resources/js/printing`)
-Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['customer','cash_copy'] }`.
+`index.js`: `currentDriver()` / `setDriver()` (`localStorage['buza.printer.driver']`; si falta o falla, `browser`), `print(url, job, csrf)` (POST de impresión y despacho al driver) y `printPayload(payload)`.
 
 | Driver | Dispositivo | Cómo imprime | Impresión doble |
 |---|---|---|---|
-| `browser` (default) | PC Windows, impresora USB | Abre la vista HTML en un iframe oculto y llama `print()`. | Dos diálogos seguidos: cliente, al terminar (`afterprint`) la copia de caja. |
-| `rawbt` | Tablet Android, Bluetooth | Pide `formato=escpos` y navega a `intent:base64,<datos>#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;` (Chrome entrega el intent a la app RawBT, que imprime sin diálogo). Es el mismo formato que genera `RawbtPrintConnector` de la librería; el servidor solo entrega el base64 y el cliente arma la URL. | Un solo payload `ticket-doble` (cliente + corte + caja). |
+| `browser` (default, `browser-driver.js`) | PC Windows (Chrome/Edge), impresora USB | Carga cada URL HTML en un iframe oculto del mismo origen (`.print-frame`) y llama `print()`. En Chrome y Edge `print()` bloquea hasta cerrar el diálogo: al volver, esa impresión terminó. No se usa `afterprint` (Edge no siempre lo dispara en iframes). Si la página no carga en 15 s falla; el iframe se quita siempre. | Dos diálogos seguidos: el siguiente al cerrar el anterior. |
+| `rawbt` (`rawbt-driver.js`) | Tablet Android, Bluetooth | Navega a `intent:base64,<datos>#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;` con el base64 del servidor; RawBT imprime sin diálogo. | Un solo payload: cliente, corte, caja. |
 | `qztray` (futuro) | PC | WebSocket local de QZ Tray con datos raw ESC/POS. Requiere instalar QZ Tray y firmar peticiones con certificado propio. | Dos trabajos seguidos. |
 
-- La elección se guarda en `localStorage` (`buza.printer.driver`) del dispositivo desde `/impresion`; si no existe o `localStorage` falla, se usa `browser`.
-- La página de prueba imprime acentos, ancho completo de 32/48 columnas y el logo, para validar configuración y página de códigos.
-- Tras cada impresión se registra `print_logs` con tipo y driver.
-- Si el driver falla (RawBT no instalado), se muestra el error y se ofrece reintentar con el driver navegador.
+- Componentes Alpine: `printButton` (`<x-print-button :url job label>`: reimprimir en Ventas, imprimir corte en Caja/Cortes y en Administración), `printerSettings` (`/impresion`: elegir driver y página de prueba) y `posOrder` (tras cobrar llama `print(printUrl, 'original')` sin bloquear: la orden nueva ya está lista; al terminar o fallar cierra el panel y deja el aviso "Última venta" con folio, total, cambio y, si falló, el error para reimprimir desde Ventas. Cada impresión lleva un número para que una anterior que termine tarde no pise el estado de la actual).
+- La petición de impresión tiene tope de 20 s (`AbortController`). Si falla la petición o el driver, se muestra el error; la venta ya quedó guardada (POS-08).
 - Fuera de alcance: iPad/iOS.
 
 ## 9. Imágenes del sitio
@@ -435,7 +466,7 @@ Interfaz común: `print(job)` donde `job = { saleId | cashSessionId, types: ['cu
 - Consecuencia de diseño: los atributos Alpine en Blade solo referencian **propiedades y métodos** de componentes registrados con `Alpine.data()` en `resources/js/components/*`. Nada de expresiones JS inline (`x-on:click="count++"`, operadores, llamadas con lógica): se escribe `x-on:click="increment"` y la lógica vive en el componente.
 - Los datos iniciales de un componente se pasan por atributos `data-*` o un `<script type="application/json">` leído por el componente (no ejecutable), nunca con `<script>` inline.
 - CSP base (ambos dominios): `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'`.
-- Excepciones implementadas: en local con `npm run dev` se agrega el origen del servidor de Vite (y `ws:`) y `style-src 'unsafe-inline'` para los estilos que inyecta; la página de depuración de errores 5xx (solo con `APP_DEBUG`) se envía sin CSP. Las vistas de error por defecto de Laravel usan `<style>` inline: se reemplazaron por vistas propias en `resources/views/errors` (fila "Páginas de error" de §10). Ajustes previstos: iframe de mapas de Google en el sitio público (`frame-src https://www.google.com`), `connect-src wss://localhost.qz.io:8181` cuando llegue QZ Tray. La URL `intent:base64,…#Intent;scheme=rawbt;…` de RawBT es navegación, no requiere excepción de CSP.
+- Excepciones implementadas: en local con `npm run dev` se agrega el origen del servidor de Vite (y `ws:`) y `style-src 'unsafe-inline'` para los estilos que inyecta; la página de depuración de errores 5xx (solo con `APP_DEBUG`) se envía sin CSP. Las vistas de error por defecto de Laravel usan `<style>` inline: se reemplazaron por vistas propias en `resources/views/errors` (fila "Páginas de error" de §10). Ajustes previstos: iframe de mapas de Google en el sitio público (`frame-src https://www.google.com`), `connect-src wss://localhost.qz.io:8181` cuando llegue QZ Tray. Las páginas HTML de ticket (`HtmlTicketRenderer`) se sirven con `X-Frame-Options: SAMEORIGIN` y `frame-ancestors 'self'` para el iframe del driver Navegador; el resto de las respuestas sigue con `DENY` / `'none'`. La URL `intent:base64,…#Intent;scheme=rawbt;…` de RawBT es navegación, no requiere excepción de CSP.
 - Tailwind genera CSS estático vía Vite: no hay estilos inline que requieran `unsafe-inline` (evitar atributos `style=`; usar clases).
 
 ### 10.2 Bloqueo de login (AUT-02) e IP compartida
@@ -694,19 +725,20 @@ Nunca `Schedule::command()`, `Schedule::exec()`, `runInBackground()` ni llamadas
 | Tarea | Frecuencia |
 |---|---|
 | Detectar sesiones de caja abiertas de días anteriores y avisar en el dashboard | diaria 03:00 |
-| Purga de `login_logs` (implementada, `prune-login-logs`) / `activity_logs` con más de 12 meses (`cash_session_adjustments` nunca se purga) | mensual |
+| Purga de `login_logs` (`prune-login-logs`) y de `activity_logs` (`prune-activity-logs`) con más de 12 meses (`cash_session_adjustments` nunca se purga) | mensual |
 | Dump de BD a `storage/app/backups` con rotación. **Pendiente** (no puede usar `mysqldump` desde el scheduler: requiere `exec`). Por ahora basta el respaldo previo a cada deploy (§13.1) más los respaldos diarios automáticos de Hostinger. | diaria |
 | Limpieza de `sessions` y `cache` expirados | diaria |
 
 ## 14. Pruebas
 
 - Pest + `pest-plugin-laravel`. BD de pruebas MariaDB (para validar `CHECK`, columnas generadas y bloqueos); SQLite en memoria solo para pruebas unitarias que no tocan BD.
-- `tests/Unit`: `OrderCalculator`, `DiscountAllocator`, `DiscountLimit`, `PriceResolver`, `TicketDocumentBuilder`, `EscPosTicketRenderer` (bytes esperados, ancho de 32/48 columnas), `LegacyFolioClassifier`, `LegacyToppingMapper`, enums.
-- `tests/Feature`: un archivo por caso de uso (`CompleteSaleTest`, `OpenCashSessionTest`, `RecordCashMovementTest`, `ReopenCashSessionTest` (el cierre anterior queda como fila `reopened` y sobrevive a la purga de bitácora), `AdjustCashSessionTest` (el corte original no cambia), `CaptureManualSaleTest`, `IssueManualFolioBatchTest`, `ImportLegacyTest`, `BranchIsolationTest`, `LoginThrottleTest`, `UnlockLoginCommandTest`, `AdminRequiresTwoFactorTest`, `ResetPasswordCommandTest`, `TrustedDeviceTest`, `ErrorPagesTest`, `HttpsTest`, …).
-- Pruebas obligatorias de aislamiento: un staff no puede leer ni escribir ventas, cajas ni movimientos de otra sucursal.
+- `tests/Unit`: `Money`, `PriceQuote`, `OrderCalculator`, `DiscountAllocator`, `DiscountLimit`, `PriceResolver`, `TicketDocumentBuilder`, `EscPosTicketRenderer` y `TicketLayout` (bytes esperados, CP850, ancho de 32/48 columnas), `LegacyFolioClassifier`, `LegacyToppingMapper`, enums.
+- `tests/Feature`: un archivo por caso de uso (`BranchContextTest`, `BranchManagementTest`, `BranchSeederTest`, `UserManagementTest`, `NavigationTest`, `CompleteSaleTest`, `OpenCashSessionTest`, `RecordCashMovementTest`, `ReopenCashSessionTest` (el cierre anterior queda como fila `reopened` y sobrevive a la purga de bitácora), `AdjustCashSessionTest` (el corte original no cambia), `CaptureManualSaleTest`, `IssueManualFolioBatchTest`, `ImportLegacyTest`, `ImportLegacyCatalogTest` (genera un `buza.db` de prueba en SQLite), `PriceResolverTest`, `PriceManagementTest`, `CatalogManagementTest`, `CatalogAccessTest`, `CatalogDataTest`, `BranchIsolationTest`, `LoginThrottleTest`, `UnlockLoginCommandTest`, `AdminRequiresTwoFactorTest`, `ResetPasswordCommandTest`, `TrustedDeviceTest`, `ErrorPagesTest`, `HttpsTest`, …).
+- Pruebas obligatorias de aislamiento: un staff no puede leer ni escribir ventas, cajas ni movimientos de otra sucursal. `BranchIsolationTest` ya cubre la selección (formulario y sesión manipulados) y el `BranchScope`/`BelongsToBranch` mediante el modelo de prueba `tests/Fixtures/BranchScopedRow` (sobre `branch_user`: crear tablas dentro de una prueba rompería la transacción de `RefreshDatabase` en MariaDB). Cada modelo con `BelongsToBranch` agrega sus propios casos.
 - `ImportLegacyTest` usa un `buza.db` de muestra con folios `undefined`, `NaN` y duplicados.
 - Factories para todos los modelos; estados (`->admin()`, `->staff()`, `->closed()`, `->voided()`, `->manual()`, `->legacy()`).
-- Los drivers JS de impresión se prueban manualmente con la Easytime MP210 en PC (USB) y tablet (RawBT) usando la página de prueba, antes de cada release que toque impresión.
+- JavaScript: `npm run test:js` (runner integrado de Node, sin dependencias) en `tests/js`: driver Navegador con un `document` simulado (nunca se queda esperando) y flujo de cobro e impresión de `posOrder`.
+- Los drivers JS de impresión se prueban además manualmente con la Easytime MP210 en PC (USB) y tablet (RawBT) usando la página de prueba, antes de cada release que toque impresión.
 
 ## 15. Dependencias previstas
 
@@ -722,3 +754,20 @@ Nunca `Schedule::command()`, `Schedule::exec()`, `runInBackground()` ni llamadas
 | `tailwindcss` (npm, vía Vite) | Estilos. |
 
 Cualquier dependencia adicional se propone y justifica antes de instalarla.
+
+## 16. Bitácora de actividad (BIT, P-41)
+
+- `App\Services\Audit\ActivityLogger::log(ActivityAction, ?Model $subject, array $properties, ?User $user, ?int $branchId)` es el único que escribe `activity_logs`. Usuario: el dado o el autenticado (nulo en consola). Sucursal: la dada, el `branch_id` del sujeto o el sujeto si es una sucursal. IP: `request()->ip()`, igual que `login_logs`. Filtra por nombre, en cualquier nivel, claves con `password`, `token`, `secret`, `two_factor`, `recovery`.
+- `diff($before, $after)` deja solo lo que cambió; `snapshot($model, $keys)` toma atributos sin los `$hidden`.
+- Se llama desde las Actions, dentro de su transacción. Excepciones: `App\Actions\Fortify\UpdateUserPassword` (`user.password_changed`) y el listener `RecordOwnTwoFactorChanges` (eventos de Fortify `TwoFactorAuthenticationConfirmed`/`Disabled`, solo si el autenticado es el mismo usuario).
+- Acciones en `App\Enums\ActivityAction` (`entidad.verbo`, con etiqueta en español); el filtro "entidad" es el prefijo. `subject_type` usa el `morphMap` de `AppServiceProvider` (`user`, `branch`, `product`, `size`, `topping`, `topping_category`, `sale`, `cash_session`, `cash_movement`); precios y ajustes no tienen sujeto.
+- Retención: `ActivityLog` es `MassPrunable` (12 meses), tarea `prune-activity-logs` mensual con `Schedule::call()` + `Artisan::call('model:prune')`.
+
+## 17. Catálogo por categorías (P-42)
+
+- **Modelos:** `ProductCategory` (`kind` = `CategoryKind::IceCream|Fixed`, `iceCream()`, scopes `active`/`ordered`), `Product` (`category`, `price`, `money()`, `branchPrices`, scopes `fixedPrice`/`iceCream`), `BranchProductPrice`, trait `AvailableInBranches` (`branches()`, `isAvailableIn()`, scope `availableIn(Branch)`) en `Product` y `Size`. `SaleItem::$kind` usa el mismo enum.
+- **Actions** (todas registran en la bitácora con antes/después): `Catalog/CreateCategory`, `Catalog/UpdateCategory` (`category.created|updated|activated|deactivated`), `CreateProduct`/`UpdateProduct` (categoría y disponibilidad; `product.availability_updated` aparte), `CreateSize` (solo las modalidades que se venden) y `UpdateSize` (`size.availability_updated`). La disponibilidad la guarda `Services/Catalog/BranchAvailability`; los formularios la validan con el trait `ValidatesAvailability` y la parcial `catalog/_availability`. Precios: `UpdateBasePrices` (también "Se vende" y precios fijos), `SetBranchPrices` (también overrides de productos), `ApplyBasePriceToAllBranches` (también un producto).
+- **POS:** `posOrder` muestra pestañas por categoría (`tabs`), agrega productos fijos (`addFixed`, suma si ya están en la orden), cantidad con `incrementLine`/`decrementLine` y envía `kind` en cada línea. Sin expresiones inline (build CSP).
+- **Ticket y corte:** las líneas fijas se imprimen "2 x Brownie" con el importe de la línea y "$35.00 c/u" debajo si hay más de una pieza; la copia de caja agrupa por producto. `CashSessionSummaryBuilder` agrega `summary.categories` (piezas e importe por categoría); tamaños y modalidades solo de helados; "Helados" cuenta solo helados.
+- **Reportes:** `SalesReport` agrega `other_items`, `categories` y calcula el promedio por helado con el neto de las líneas de helado; `ProductMixReport` agrega `pieces`, `product_categories` y la categoría de cada producto; tamaños y modalidades solo de helados. CSV: detalle "2 x Brownie" y columna "Otras piezas" en ventas y por día.
+- **Seeders:** `CatalogSeeder` solo en local y testing; ninguno sobrescribe datos existentes ni agrega precios nuevos.
