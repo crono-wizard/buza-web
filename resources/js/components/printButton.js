@@ -4,7 +4,7 @@
  * data-url (POST de impresiones), data-job (original | reprint | cash_report),
  * data-csrf y data-label (texto del botón).
  */
-import { print } from '../printing';
+import { print } from '../printing/index.js';
 
 export default () => ({
     printing: false,

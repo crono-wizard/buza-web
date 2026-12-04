@@ -423,12 +423,12 @@ Sin cambios de esquema en ventas: se agregan tablas de stock y listeners `Decrem
 
 | Driver | Dispositivo | Cómo imprime | Impresión doble |
 |---|---|---|---|
-| `browser` (default, `browser-driver.js`) | PC Windows, impresora USB | Carga cada URL HTML en un iframe oculto del mismo origen (`.print-frame`) y llama `print()`. | Dos diálogos seguidos: el siguiente al terminar el anterior (`afterprint`, con tope de 2 min). |
+| `browser` (default, `browser-driver.js`) | PC Windows (Chrome/Edge), impresora USB | Carga cada URL HTML en un iframe oculto del mismo origen (`.print-frame`) y llama `print()`. En Chrome y Edge `print()` bloquea hasta cerrar el diálogo: al volver, esa impresión terminó. No se usa `afterprint` (Edge no siempre lo dispara en iframes). Si la página no carga en 15 s falla; el iframe se quita siempre. | Dos diálogos seguidos: el siguiente al cerrar el anterior. |
 | `rawbt` (`rawbt-driver.js`) | Tablet Android, Bluetooth | Navega a `intent:base64,<datos>#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;` con el base64 del servidor; RawBT imprime sin diálogo. | Un solo payload: cliente, corte, caja. |
 | `qztray` (futuro) | PC | WebSocket local de QZ Tray con datos raw ESC/POS. Requiere instalar QZ Tray y firmar peticiones con certificado propio. | Dos trabajos seguidos. |
 
-- Componentes Alpine: `printButton` (`<x-print-button :url job label>`: reimprimir en Ventas, imprimir corte en Caja/Cortes y en Administración), `printerSettings` (`/impresion`: elegir driver y página de prueba) y `posOrder` (tras cobrar llama `print(printUrl, 'original')`; el botón "Imprimir" del panel lo repite con un gesto directo, útil si Chrome bloqueó el intent de RawBT).
-- Si falla la petición o el driver, se muestra el error y se puede reintentar; la venta ya quedó guardada (POS-08).
+- Componentes Alpine: `printButton` (`<x-print-button :url job label>`: reimprimir en Ventas, imprimir corte en Caja/Cortes y en Administración), `printerSettings` (`/impresion`: elegir driver y página de prueba) y `posOrder` (tras cobrar llama `print(printUrl, 'original')` sin bloquear: la orden nueva ya está lista; al terminar o fallar cierra el panel y deja el aviso "Última venta" con folio, total, cambio y, si falló, el error para reimprimir desde Ventas. Cada impresión lleva un número para que una anterior que termine tarde no pise el estado de la actual).
+- La petición de impresión tiene tope de 20 s (`AbortController`). Si falla la petición o el driver, se muestra el error; la venta ya quedó guardada (POS-08).
 - Fuera de alcance: iPad/iOS.
 
 ## 9. Imágenes del sitio
@@ -734,7 +734,8 @@ Nunca `Schedule::command()`, `Schedule::exec()`, `runInBackground()` ni llamadas
 - Pruebas obligatorias de aislamiento: un staff no puede leer ni escribir ventas, cajas ni movimientos de otra sucursal. `BranchIsolationTest` ya cubre la selección (formulario y sesión manipulados) y el `BranchScope`/`BelongsToBranch` mediante el modelo de prueba `tests/Fixtures/BranchScopedRow` (sobre `branch_user`: crear tablas dentro de una prueba rompería la transacción de `RefreshDatabase` en MariaDB). Cada modelo con `BelongsToBranch` agrega sus propios casos.
 - `ImportLegacyTest` usa un `buza.db` de muestra con folios `undefined`, `NaN` y duplicados.
 - Factories para todos los modelos; estados (`->admin()`, `->staff()`, `->closed()`, `->voided()`, `->manual()`, `->legacy()`).
-- Los drivers JS de impresión se prueban manualmente con la Easytime MP210 en PC (USB) y tablet (RawBT) usando la página de prueba, antes de cada release que toque impresión.
+- JavaScript: `npm run test:js` (runner integrado de Node, sin dependencias) en `tests/js`: driver Navegador con un `document` simulado (nunca se queda esperando) y flujo de cobro e impresión de `posOrder`.
+- Los drivers JS de impresión se prueban además manualmente con la Easytime MP210 en PC (USB) y tablet (RawBT) usando la página de prueba, antes de cada release que toque impresión.
 
 ## 15. Dependencias previstas
 

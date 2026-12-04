@@ -3,7 +3,7 @@
  * (guardado en localStorage) e imprimir la página de prueba.
  * URLs de la página de prueba en data-test-html y data-test-escpos.
  */
-import { DRIVERS, currentDriver, printPayload, setDriver } from '../printing';
+import { DRIVERS, currentDriver, printPayload, setDriver } from '../printing/index.js';
 
 const SELECTED = 'border-buza-blue bg-buza-blue text-white';
 const IDLE = 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50';

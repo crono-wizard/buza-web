@@ -170,6 +170,16 @@
                 <p class="mt-2 text-sm text-red-700" x-text="paymentProblem"></p>
             </div>
 
+            {{-- Última venta: folio, total y cambio; si la impresión falló, el aviso (no bloquea la venta siguiente). --}}
+            <div class="rounded-lg bg-slate-100 px-4 py-3 text-base text-slate-800" x-show="hasLastSale" x-cloak role="status">
+                <div class="flex items-start justify-between gap-3">
+                    <p class="font-semibold" x-text="lastSaleText"></p>
+                    <button type="button" x-on:click="dismissLastSale" class="text-sm text-slate-600 underline">Ocultar</button>
+                </div>
+                <p class="mt-2 text-red-800" x-show="hasPrintError" x-cloak x-text="printError" role="alert"></p>
+                <a href="{{ route('pos.sales.index') }}" class="mt-1 inline-block text-sm text-buza-blue underline" x-show="hasPrintError" x-cloak>Ir a Ventas</a>
+            </div>
+
             <ul class="space-y-1 rounded-lg bg-red-50 px-4 py-3 text-base text-red-900" role="alert" x-show="hasErrors" x-cloak>
                 <template x-for="message in errors" :key="message">
                     <li x-text="message"></li>
@@ -194,11 +204,8 @@
                 <p class="mt-1 text-3xl font-bold text-slate-900" x-text="resultFolio"></p>
                 <p class="mt-2 text-2xl font-semibold" x-text="resultTotalText"></p>
                 <p class="mt-2 text-2xl font-bold text-emerald-700" x-text="resultChangeText"></p>
-                <p class="mt-3 text-base text-red-700" x-show="hasPrintError" x-cloak x-text="printError" role="alert"></p>
-                <div class="mt-6 grid grid-cols-2 gap-3">
-                    <button type="button" x-on:click="printAgain" x-bind:disabled="printing" x-text="printText" class="inline-flex min-h-14 items-center justify-center rounded-xl border border-slate-300 text-lg font-semibold text-slate-800 disabled:opacity-60">Imprimir</button>
-                    <button type="button" x-on:click="newSale" class="inline-flex min-h-14 items-center justify-center rounded-xl bg-buza-blue text-lg font-semibold text-white">Nueva venta</button>
-                </div>
+                <p class="mt-3 text-base text-slate-600" x-text="resultStatusText" aria-live="polite"></p>
+                <button type="button" x-on:click="newSale" class="mt-6 inline-flex min-h-14 w-full items-center justify-center rounded-xl bg-buza-blue text-lg font-semibold text-white">Nueva venta</button>
             </div>
         </div>
     </div>

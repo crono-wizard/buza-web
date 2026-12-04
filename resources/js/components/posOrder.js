@@ -9,7 +9,7 @@
  * (this.product, this.topping...): build CSP de Alpine, sin expresiones inline.
  */
 
-import { print } from '../printing';
+import { print } from '../printing/index.js';
 
 const MONEY = /^\d{1,8}(\.\d{1,2})?$/;
 
@@ -89,6 +89,8 @@ export default () => ({
     result: null,
     printing: false,
     printError: '',
+    printJob: 0,
+    lastSale: null,
 
     discountOptions: [
         { value: 'none', label: 'Sin descuento' },
@@ -494,11 +496,13 @@ export default () => ({
             if (response.ok) {
                 // Solo aquí cambia la clave: un reintento tras un error de red no duplica la venta.
                 this.result = data;
+                this.lastSale = { folio: data.folio, total: data.total, change: data.change };
                 this.idempotencyKey = data.nextKey;
                 this.nextFolio = data.nextFolio;
                 this.resetOrder();
                 // TIC-02: ticket cliente y copia de caja con el driver del dispositivo (POS-08: la venta ya quedó).
-                this.printSale();
+                // Sin await: la orden nueva ya está lista y el panel se cierra al terminar o fallar.
+                this.printSale(data);
             } else if (response.status === 422) {
                 this.errors = Object.values(data.errors ?? { error: [data.message] }).flat();
             } else if (response.status === 419) {
@@ -523,27 +527,36 @@ export default () => ({
 
     // ----- Impresión (TIC-02, HU-08, HU-09) -----
 
-    async printSale() {
-        if (!this.result?.printUrl || this.printing) {
-            return;
-        }
+    /**
+     * Imprime el original (ticket cliente + copia de caja). Al terminar o fallar
+     * cierra el panel: el POS queda listo para la siguiente venta. Un error se
+     * muestra en el aviso de la última venta; se reimprime desde Ventas.
+     * Cada impresión tiene su número: una anterior que termine tarde no pisa
+     * el estado de la más reciente.
+     */
+    async printSale(sale) {
+        const job = ++this.printJob;
         this.printing = true;
         this.printError = '';
         try {
-            await print(this.result.printUrl, 'original', this.csrf);
+            await this.sendToPrinter(sale.printUrl, 'original', this.csrf);
         } catch (error) {
-            this.printError = `${error.message} La venta quedó registrada; puedes reimprimirla desde Ventas.`;
+            if (job === this.printJob) {
+                this.printError = `No se imprimió la venta ${sale.folio}. ${error.message ?? ''} Reimprímela desde Ventas.`.replace(/\s+/g, ' ');
+            }
         } finally {
-            this.printing = false;
+            if (job === this.printJob) {
+                this.printing = false;
+            }
+            if (this.result?.folio === sale.folio) {
+                this.result = null;
+            }
         }
     },
 
-    printAgain() {
-        this.printSale();
-    },
-
-    get printText() {
-        return this.printing ? 'Imprimiendo…' : 'Imprimir';
+    /** Punto de entrada de los drivers (resources/js/printing); se sustituye en las pruebas. */
+    sendToPrinter(url, job, csrf) {
+        return print(url, job, csrf);
     },
 
     get hasPrintError() {
@@ -562,8 +575,29 @@ export default () => ({
         return this.result ? formatCents(parseCents(this.result.total)) : '';
     },
 
+    get resultStatusText() {
+        return this.printing ? 'Imprimiendo ticket y copia de caja…' : '';
+    },
+
+    /** Cierra el panel sin esperar a la impresora; la impresión sigue su curso. */
     newSale() {
         this.result = null;
+    },
+
+    get hasLastSale() {
+        return this.lastSale !== null;
+    },
+
+    get lastSaleText() {
+        if (!this.lastSale) {
+            return '';
+        }
+        const change = this.lastSale.change ? ` · Cambio ${formatCents(parseCents(this.lastSale.change))}` : '';
+        return `Última venta ${this.lastSale.folio} · ${formatCents(parseCents(this.lastSale.total))}${change}`;
+    },
+
+    dismissLastSale() {
+        this.lastSale = null;
         this.printError = '';
     },
 
