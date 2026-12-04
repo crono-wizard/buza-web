@@ -74,7 +74,7 @@ class TicketDocumentBuilder
 
         $blocks = [B::row('CAJA  '.$sale->folio, $sale->sold_at->format('H:i'), true), ...$this->voidedLegend($sale), B::separator()];
 
-        foreach ($sale->items->groupBy(fn (SaleItem $item) => "{$item->size_name} {$item->product_name}") as $name => $items) {
+        foreach ($sale->items->groupBy(fn (SaleItem $item) => $item->isIceCream() ? "{$item->size_name} {$item->product_name}" : $item->product_name) as $name => $items) {
             $blocks[] = B::text($items->sum('quantity')."x {$name}");
         }
 
@@ -145,6 +145,10 @@ class TicketDocumentBuilder
      */
     private function itemBlocks(SaleItem $item, int $number): array
     {
+        if (! $item->isIceCream()) {
+            return $this->fixedItemBlocks($item, $number);
+        }
+
         $quantity = $item->quantity > 1 ? "{$item->quantity}x " : '';
         $mode = 'Toppings: '.$item->topping_mode->label().($item->topping_mode->allowsToppings() ? " ({$item->included_toppings} incl.)" : '');
         $blocks = [B::text("{$number}. {$quantity}{$item->product_name} {$item->size_name}", true), B::text("   {$mode}")];
@@ -159,6 +163,26 @@ class TicketDocumentBuilder
             $blocks[] = B::text("   Nota: {$item->note}");
         }
         $blocks[] = B::row('   Subtotal', Money::display($item->subtotal));
+
+        return $blocks;
+    }
+
+    /**
+     * A fixed-price product (P-42): "2 x Brownie" with the line total, and the
+     * unit price below when there is more than one piece.
+     *
+     * @return list<B>
+     */
+    private function fixedItemBlocks(SaleItem $item, int $number): array
+    {
+        $blocks = [B::row("{$number}. {$item->quantity} x {$item->product_name}", Money::display($item->subtotal), true)];
+
+        if ($item->quantity > 1) {
+            $blocks[] = B::text('   '.Money::display($item->unit_price).' c/u');
+        }
+        if ($item->note) {
+            $blocks[] = B::text("   Nota: {$item->note}");
+        }
 
         return $blocks;
     }

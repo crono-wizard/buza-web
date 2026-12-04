@@ -23,7 +23,8 @@
         @csrf
         @method('PUT')
 
-        @foreach ([['Tamaño y modalidad', 'size_prices', $sizeRows, true], ['Extras por categoría', 'extra_prices', $extraRows, false]] as [$title, $key, $rows, $withIncluded])
+        @foreach ([['Tamaño y modalidad', 'size_prices', $sizeRows, true], ['Extras por categoría', 'extra_prices', $extraRows, false], ['Productos con precio fijo', 'product_prices', $productRows, false]] as [$title, $key, $rows, $withIncluded])
+            @continue($rows === [])
             <section class="overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
                 <h2 class="px-5 pt-5 text-lg font-semibold text-slate-900">{{ $title }}</h2>
                 <table class="mt-3 w-full text-left text-base">
@@ -42,16 +43,20 @@
                             <tr @class(['border-b border-slate-100', 'bg-amber-50' => $row->differs()])>
                                 <td class="{{ $cell }} font-semibold text-slate-900">{{ $row->label }}</td>
                                 @if ($withIncluded) <td class="{{ $cell }}">{{ $row->includedToppings }}</td> @endif
-                                <td class="{{ $cell }} text-slate-600">{{ $row->base->format() }}</td>
+                                <td class="{{ $cell }} text-slate-600">{{ $row->base?->format() ?? 'Sin precio' }}</td>
                                 <td class="{{ $cell }}">
-                                    <input name="{{ $key }}[{{ $row->id }}]" inputmode="decimal" placeholder="{{ $row->base->toDecimal() }}"
+                                    <input name="{{ $key }}[{{ $row->id }}]" inputmode="decimal" placeholder="{{ $row->base?->toDecimal() ?? 'Sin precio' }}"
                                         aria-label="Precio de la sucursal: {{ $row->label }}"
                                         value="{{ old("{$key}.{$row->id}", $row->override?->toDecimal()) }}"
                                         @class([$field, 'border-red-500' => $error, 'border-slate-300' => ! $error])>
                                     @if ($error) <p class="mt-1 text-sm text-red-700">{{ $error }}</p> @endif
                                 </td>
                                 <td class="{{ $cell }}">
-                                    <span class="font-semibold text-slate-900">{{ $row->effective()->format() }}</span>
+                                    @if ($row->effective())
+                                        <span class="font-semibold text-slate-900">{{ $row->effective()->format() }}</span>
+                                    @else
+                                        <span class="rounded-full bg-amber-100 px-2 py-0.5 text-sm font-semibold text-amber-900">Sin precio: no se vende</span>
+                                    @endif
                                     @if ($row->differs())
                                         <span class="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-sm font-semibold text-amber-900">Propio</span>
                                     @endif

@@ -2,8 +2,10 @@
 
 namespace App\Actions\Users;
 
+use App\Enums\ActivityAction;
 use App\Enums\Role;
 use App\Models\User;
+use App\Services\Audit\ActivityLogger;
 use App\Services\Users\AdminGuard;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -16,7 +18,12 @@ use Illuminate\Validation\ValidationException;
  */
 class UpdateUser
 {
-    public function __construct(private AdminGuard $adminGuard) {}
+    private const LOGGED = ['name', 'username', 'email', 'role', 'can_record_cash_movements'];
+
+    public function __construct(
+        private AdminGuard $adminGuard,
+        private ActivityLogger $activity,
+    ) {}
 
     /**
      * @param  array{name: string, username: string, email: ?string, role: Role, branch_ids: list<int>, can_record_cash_movements: bool}  $data
@@ -31,6 +38,7 @@ class UpdateUser
             }
 
             $isStaff = $data['role'] === Role::Staff;
+            $before = [...$this->activity->snapshot($user, self::LOGGED), 'branches' => $this->branchNames($user)];
 
             $user->fill([
                 'name' => trim($data['name']),
@@ -43,7 +51,22 @@ class UpdateUser
 
             $user->branches()->sync($isStaff ? $data['branch_ids'] : []);
 
+            $after = [...$this->activity->snapshot($user, self::LOGGED), 'branches' => $this->branchNames($user)];
+            $changes = $this->activity->diff($before, $after);
+
+            if ($changes !== []) {
+                $this->activity->log(ActivityAction::UserUpdated, $user, $changes);
+            }
+
             return $user;
         });
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function branchNames(User $user): array
+    {
+        return $user->branches()->orderBy('name')->pluck('name')->all();
     }
 }

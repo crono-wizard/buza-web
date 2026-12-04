@@ -6,7 +6,10 @@ use App\Data\CalculatedLine;
 use App\Data\CalculatedOrder;
 use App\Data\Payment;
 use App\Data\PricedLine;
+use App\Data\PriceQuote;
 use App\Data\SaleInput;
+use App\Enums\ActivityAction;
+use App\Enums\CategoryKind;
 use App\Enums\DiscountType;
 use App\Enums\SaleStatus;
 use App\Enums\ToppingKind;
@@ -15,8 +18,10 @@ use App\Models\Branch;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\User;
+use App\Services\Audit\ActivityLogger;
 use App\Services\CashSessions\CurrentCashSession;
 use App\Services\Pricing\DiscountCalculator;
+use App\Services\Pricing\Money;
 use App\Services\Sales\FolioGenerator;
 use App\Services\Sales\OrderBuilder;
 use App\Services\Settings\Settings;
@@ -40,6 +45,7 @@ class CompleteSale
         private CurrentCashSession $sessions,
         private FolioGenerator $folios,
         private Settings $settings,
+        private ActivityLogger $activity,
     ) {}
 
     /**
@@ -106,6 +112,8 @@ class CompleteSale
                     $this->storeLine($sale, $index + 1, $lines[$index], $calculated, $now);
                 }
 
+                $this->record($user, $sale);
+
                 return $sale;
             });
         } catch (UniqueConstraintViolationException $exception) {
@@ -154,12 +162,15 @@ class CompleteSale
             'sale_id' => $sale->id,
             'branch_id' => $sale->branch_id,
             'line_number' => $number,
+            'kind' => $line->isIceCream() ? CategoryKind::IceCream : CategoryKind::Fixed,
+            'category_id' => $line->category->id,
+            'category_name' => $line->category->name,
             'product_id' => $line->product->id,
             'product_name' => $line->product->name,
-            'size_id' => $line->size->id,
-            'size_name' => $line->size->name,
-            'topping_mode' => $line->quote->mode,
-            'included_toppings' => $line->quote->includedToppings,
+            'size_id' => $line->size?->id,
+            'size_name' => $line->size?->name,
+            'topping_mode' => $line->quote instanceof PriceQuote ? $line->quote->mode : null,
+            'included_toppings' => $line->quote instanceof PriceQuote ? $line->quote->includedToppings : 0,
             'quantity' => $calculated->quantity,
             'unit_price' => $line->quote->unitPrice->toDecimal(),
             'extras_total' => $line->quote->extrasTotal->toDecimal(),
@@ -180,7 +191,7 @@ class CompleteSale
                     'topping_name' => $chosen['topping']->name,
                     'topping_category_id' => $chosen['category']->id,
                     'kind' => $kind->value,
-                    'unit_price' => $kind === ToppingKind::Extra ? $line->quote->extraPrices[$chosen['category']->code]->toDecimal() : '0.00',
+                    'unit_price' => $kind === ToppingKind::Extra && $line->quote instanceof PriceQuote ? $line->quote->extraPrices[$chosen['category']->code]->toDecimal() : '0.00',
                     'created_at' => $now,
                 ];
             }
@@ -188,6 +199,30 @@ class CompleteSale
 
         if ($rows !== []) {
             $item->toppings()->insert($rows);
+        }
+    }
+
+    /** BIT-01: the sale and, if any, its discount (only when it is created, not on a replay). */
+    private function record(User $user, Sale $sale): void
+    {
+        $this->activity->log(ActivityAction::SaleCompleted, $sale, [
+            'folio' => $sale->folio,
+            'items_count' => $sale->items_count,
+            'total' => Money::of($sale->total)->toDecimal(),
+            'payment_method' => $sale->payment_method->value,
+            'cash_amount' => Money::of($sale->cash_amount)->toDecimal(),
+            'card_amount' => Money::of($sale->card_amount)->toDecimal(),
+        ], $user);
+
+        if ($sale->discount_type !== DiscountType::None) {
+            $this->activity->log(ActivityAction::SaleDiscountApplied, $sale, [
+                'folio' => $sale->folio,
+                'discount_type' => $sale->discount_type->value,
+                'discount_value' => Money::of($sale->discount_value)->toDecimal(),
+                'discount_total' => Money::of($sale->discount_total)->toDecimal(),
+                'subtotal' => Money::of($sale->subtotal)->toDecimal(),
+                'reason' => $sale->discount_reason,
+            ], $user);
         }
     }
 

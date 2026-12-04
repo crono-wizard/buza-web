@@ -61,7 +61,7 @@ class CashReportDocumentBuilder
         }
 
         $summary = $totals->summary;
-        foreach (['products' => 'Productos', 'sizes' => 'Tamaños', 'modes' => 'Modalidades'] as $key => $title) {
+        foreach (['categories' => 'Por categoría', 'products' => 'Productos', 'sizes' => 'Tamaños', 'modes' => 'Modalidades'] as $key => $title) {
             $blocks = [...$blocks, ...$this->section($title, $summary[$key] ?? [], fn (array $row) => B::row("{$row['name']} x{$row['count']}", Money::display($row['total'])))];
         }
         $blocks = [...$blocks, ...$this->section('Toppings', $summary['toppings'] ?? [], fn (array $row) => B::row($row['name'], "{$row['included']} incl. / {$row['extra']} extra"))];

@@ -3,12 +3,15 @@
 namespace App\Actions\Sales;
 
 use App\Actions\CashSessions\AdjustCashSession;
+use App\Enums\ActivityAction;
 use App\Enums\AdjustmentReason;
 use App\Enums\SaleStatus;
 use App\Events\SaleVoided;
 use App\Models\CashSession;
 use App\Models\Sale;
 use App\Models\User;
+use App\Services\Audit\ActivityLogger;
+use App\Services\Pricing\Money;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -21,7 +24,10 @@ use Illuminate\Validation\ValidationException;
  */
 class VoidSale
 {
-    public function __construct(private AdjustCashSession $adjust) {}
+    public function __construct(
+        private AdjustCashSession $adjust,
+        private ActivityLogger $activity,
+    ) {}
 
     /**
      * @throws AuthorizationException|ValidationException
@@ -52,6 +58,13 @@ class VoidSale
                 'voided_by' => $user->id,
                 'void_reason' => $reason,
             ])->save();
+
+            $this->activity->log(ActivityAction::SaleVoided, $locked, [
+                'folio' => $locked->folio,
+                'total' => Money::of($locked->total)->toDecimal(),
+                'reason' => $reason,
+                'after_close' => ! $session->isOpen(),
+            ], $user);
 
             if (! $session->isOpen()) {
                 $this->adjust->handle($session, AdjustmentReason::VoidAfterClose, $locked, $user);

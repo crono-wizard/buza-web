@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Gestion\Admin;
 
+use App\Actions\Settings\UpdatePosSettings;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\PosSettingsRequest;
 use App\Services\Settings\Settings;
@@ -18,10 +19,10 @@ class PosSettingsController extends Controller
         return view('gestion.admin.settings.pos', ['discountMaxPercent' => $settings->discountMaxPercent()]);
     }
 
-    public function update(PosSettingsRequest $request, Settings $settings): RedirectResponse
+    public function update(PosSettingsRequest $request, UpdatePosSettings $updatePosSettings): RedirectResponse
     {
         $value = $request->validated('discount_max_percent');
-        $settings->put(Settings::POS_DISCOUNT_MAX_PERCENT, $value === null ? null : (int) $value);
+        $updatePosSettings->handle($value === null ? null : (int) $value);
 
         return redirect()->route('admin.settings.pos.edit')->with('status', 'Ajustes del punto de venta guardados.');
     }

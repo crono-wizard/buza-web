@@ -2,7 +2,9 @@
 
 namespace App\Actions\Branches;
 
+use App\Enums\ActivityAction;
 use App\Models\Branch;
+use App\Services\Audit\ActivityLogger;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -13,6 +15,8 @@ use Illuminate\Validation\ValidationException;
 class UpdateBranch
 {
     private const FROZEN = ['code', 'manual_folio_series'];
+
+    public function __construct(private ActivityLogger $activity) {}
 
     /**
      * @param  array<string, mixed>  $data  validated BranchRequest data
@@ -31,7 +35,13 @@ class UpdateBranch
             }
         }
 
+        $before = $this->activity->snapshot($branch, $branch->getFillable());
         $branch->update($data);
+        $changes = $this->activity->diff($before, $this->activity->snapshot($branch, $branch->getFillable()));
+
+        if ($changes !== []) {
+            $this->activity->log(ActivityAction::BranchUpdated, $branch, $changes);
+        }
 
         return $branch;
     }

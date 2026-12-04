@@ -132,7 +132,7 @@
 @endif
 
 <div class="mt-6 grid gap-6 lg:grid-cols-2">
-    @foreach (['products' => 'Por producto', 'sizes' => 'Por tamaño', 'modes' => 'Por modalidad'] as $key => $title)
+    @foreach (['categories' => 'Por categoría', 'products' => 'Por producto', 'sizes' => 'Por tamaño (helados)', 'modes' => 'Por modalidad (helados)'] as $key => $title)
         <section class="{{ $card }}">
             <h3 class="text-lg font-semibold text-slate-900">{{ $title }}</h3>
             @forelse ($summary[$key] ?? [] as $row)

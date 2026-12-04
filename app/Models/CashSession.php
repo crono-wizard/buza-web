@@ -9,6 +9,7 @@ use App\Models\Scopes\BranchScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * A cash session (CAJ-01..11). Its totals are the original closing (corte)
@@ -90,6 +91,30 @@ class CashSession extends Model
     public function adjustments(): HasMany
     {
         return $this->hasMany(CashSessionAdjustment::class);
+    }
+
+    /**
+     * The newest adjustment of a closing (not a reopening). It is the corte in
+     * force only while last_adjusted_at is set: a reopening clears it.
+     *
+     * @return HasOne<CashSessionAdjustment, $this>
+     */
+    public function latestAdjustment(): HasOne
+    {
+        return $this->hasOne(CashSessionAdjustment::class)
+            ->ofMany(['id' => 'max'], fn ($query) => $query->where('reason', '!=', AdjustmentReason::Reopened));
+    }
+
+    /** The corte in force: the latest adjustment if it was adjusted, else the session itself. */
+    public function inForce(): self|CashSessionAdjustment
+    {
+        return $this->last_adjusted_at !== null && $this->latestAdjustment !== null ? $this->latestAdjustment : $this;
+    }
+
+    /** Cash difference of the corte in force; null if not counted or open. */
+    public function currentCashDifference(): ?string
+    {
+        return $this->inForce()->cash_difference;
     }
 
     /**

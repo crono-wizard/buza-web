@@ -10,9 +10,9 @@
 
     <ul class="mt-6 space-y-3">
         @forelse ($sizes as $size)
-            <li class="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-                <div>
-                    <p class="text-lg font-semibold text-slate-900">
+            <li class="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-5">
+                <div class="min-w-0">
+                    <p class="text-lg font-semibold break-words text-slate-900">
                         {{ $size->name }}
                         @unless ($size->is_active) <x-admin.inactive-badge /> @endunless
                     </p>
@@ -23,6 +23,7 @@
                                 · {{ $mode->label() }} {{ $price->money()->format() }}
                             @endif
                         @endforeach
+                        · {{ $size->all_branches ? 'Todas las sucursales' : 'Solo '.$size->branches->pluck('name')->join(', ') }}
                     </p>
                 </div>
                 <x-admin.edit-link :href="route('admin.sizes.edit', $size)" />

@@ -2,7 +2,9 @@
 
 namespace App\Actions\Fortify;
 
+use App\Enums\ActivityAction;
 use App\Models\User;
+use App\Services\Audit\ActivityLogger;
 use App\Services\Auth\TrustedDevices;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -13,7 +15,10 @@ class UpdateUserPassword implements UpdatesUserPasswords
 {
     use PasswordValidationRules;
 
-    public function __construct(private TrustedDevices $trustedDevices) {}
+    public function __construct(
+        private TrustedDevices $trustedDevices,
+        private ActivityLogger $activity,
+    ) {}
 
     /**
      * Validate and update the user's password.
@@ -38,5 +43,8 @@ class UpdateUserPassword implements UpdatesUserPasswords
 
         // P-29: a new password requires the two-factor code again on every device.
         $this->trustedDevices->revokeAll($user);
+
+        // BIT-01: the user changed their own password (never the password itself).
+        $this->activity->log(ActivityAction::UserPasswordChanged, $user, user: $user);
     }
 }

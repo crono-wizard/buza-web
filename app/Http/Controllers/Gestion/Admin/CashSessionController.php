@@ -5,9 +5,10 @@ namespace App\Http\Controllers\Gestion\Admin;
 use App\Actions\CashSessions\ReopenCashSession;
 use App\Data\CashReport;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Admin\ReportRequest;
+use App\Http\Requests\Admin\CashSessionsRequest;
 use App\Models\Branch;
 use App\Models\CashSession;
+use App\Services\Reports\CashSessionsReport;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
 
@@ -17,18 +18,21 @@ use Illuminate\View\View;
  */
 class CashSessionController extends Controller
 {
-    public function index(ReportRequest $request): View
+    public function index(CashSessionsRequest $request, CashSessionsReport $report): View
     {
+        $query = $report->query($request->from(), $request->to(), $request->branchId(), $request->filter());
+
         return view('gestion.admin.cash-sessions.index', [
-            'sessions' => CashSession::acrossBranches()
+            'sessions' => (clone $query)
                 ->with(['branch', 'openedBy', 'closedBy'])
-                ->whereBetween('business_date', [$request->from()->toDateString(), $request->to()->toDateString()])
-                ->when($request->branchId(), fn ($query, $id) => $query->where('branch_id', $id))
                 ->latest('business_date')->latest('id')
                 ->paginate(50)->withQueryString(),
+            'summary' => $report->summary($query),
             'from' => $request->from(),
             'to' => $request->to(),
             'branchId' => $request->branchId(),
+            'filter' => $request->filter(),
+            'filters' => CashSessionsReport::FILTERS,
             'branches' => Branch::ordered()->get(['id', 'name']),
         ]);
     }

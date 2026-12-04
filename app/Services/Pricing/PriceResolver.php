@@ -4,18 +4,22 @@ namespace App\Services\Pricing;
 
 use App\Data\PriceQuote;
 use App\Data\PriceRow;
+use App\Enums\CategoryKind;
 use App\Enums\ToppingMode;
 use App\Models\Branch;
+use App\Models\BranchProductPrice;
 use App\Models\BranchSizePrice;
 use App\Models\BranchToppingCategoryPrice;
+use App\Models\Product;
 use App\Models\Size;
 use App\Models\SizePrice;
 use App\Models\ToppingCategory;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 
 /**
- * Effective prices of a branch (PRE-01..03): the branch override when there is
- * one, otherwise the base price. Included toppings are always global.
+ * Effective prices of a branch (PRE-01..03, PRE-07..08): the branch override
+ * when there is one, otherwise the base price. Included toppings are always
+ * global. A fixed-price product without either has no price in the branch.
  * Whether a size or topping can be sold (active) is checked by the POS.
  */
 class PriceResolver
@@ -43,6 +47,62 @@ class PriceResolver
             $this->extraPrices($branch),
             $extras,
         );
+    }
+
+    /**
+     * Effective price of a fixed-price product in the branch, or null when it
+     * has none there (not sellable).
+     */
+    public function productPrice(Branch $branch, Product $product): ?Money
+    {
+        $override = BranchProductPrice::where('branch_id', $branch->id)->where('product_id', $product->id)->value('price');
+
+        return $override !== null ? Money::of($override) : $product->money();
+    }
+
+    /**
+     * Effective price of the given fixed-price products in the branch.
+     *
+     * @param  iterable<Product>  $products
+     * @return array<int, ?Money> by product id
+     */
+    public function productPrices(Branch $branch, iterable $products): array
+    {
+        $overrides = BranchProductPrice::where('branch_id', $branch->id)->pluck('price', 'product_id');
+        $prices = [];
+
+        foreach ($products as $product) {
+            $prices[$product->id] = isset($overrides[$product->id]) ? Money::of($overrides[$product->id]) : $product->money();
+        }
+
+        return $prices;
+    }
+
+    /**
+     * Fixed-price products sold in the branch, ordered by category, with base
+     * and override ("Panadería · Brownie").
+     *
+     * @return list<PriceRow> id = product id
+     */
+    public function productRows(Branch $branch): array
+    {
+        $overrides = BranchProductPrice::where('branch_id', $branch->id)->pluck('price', 'product_id');
+
+        return Product::query()
+            ->join('product_categories', 'product_categories.id', '=', 'products.category_id')
+            ->where('product_categories.kind', CategoryKind::Fixed)
+            ->availableIn($branch)
+            ->orderBy('product_categories.sort_order')->orderBy('product_categories.name')
+            ->orderBy('products.sort_order')->orderBy('products.name')
+            ->select('products.*', 'product_categories.name as category_name')
+            ->get()
+            ->map(fn (Product $product) => new PriceRow(
+                id: $product->id,
+                label: "{$product->category_name} · {$product->name}",
+                base: $product->money(),
+                override: isset($overrides[$product->id]) ? Money::of($overrides[$product->id]) : null,
+            ))
+            ->all();
     }
 
     /**

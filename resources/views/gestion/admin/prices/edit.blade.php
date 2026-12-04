@@ -11,7 +11,7 @@
 @section('page')
     <h1 class="text-2xl font-semibold text-slate-900">Precios base</h1>
     <p class="mt-2 text-base text-slate-600">
-        Valen para todas las sucursales que no tengan precio propio. Los incluidos son iguales en todas.
+        Valen para todas las sucursales que no tengan precio propio. Los incluidos son iguales en todas. Los precios se capturan aquí; ninguno viene de fábrica.
         Cambiar un precio no modifica las ventas ya registradas.
     </p>
 
@@ -19,17 +19,20 @@
         <p class="mt-6 rounded-lg bg-red-50 px-4 py-3 text-base text-red-800" role="alert">Revisa los precios marcados: {{ $errors->first() }}</p>
     @endif
 
-    <form method="POST" action="{{ route('admin.prices.update') }}" class="mt-6 space-y-6">
+    <form method="POST" action="{{ route('admin.prices.update') }}" class="mt-6 space-y-6" x-data="basePricesForm" x-on:submit="confirmRemovals"
+        data-confirm="Dejarás de vender algunas modalidades y se borrarán sus precios propios por sucursal. ¿Continuar?">
         @csrf
         @method('PUT')
 
         <section class="overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200" aria-labelledby="matriz">
             <h2 id="matriz" class="px-5 pt-5 text-lg font-semibold text-slate-900">Tamaño y modalidad</h2>
+            <p class="px-5 pt-1 text-sm text-slate-600">Desmarca "Se vende" en las modalidades que un tamaño no tiene (por ejemplo, un cono sin Sanísimos). Quitarla borra también los precios propios de las sucursales.</p>
             <table class="mt-3 w-full text-left text-base">
                 <thead class="border-b border-slate-200 text-sm text-slate-600">
                     <tr>
                         <th class="{{ $cell }}">Tamaño</th>
                         <th class="{{ $cell }}">Modalidad</th>
+                        <th class="{{ $cell }}">Se vende</th>
                         <th class="{{ $cell }}">Precio</th>
                         <th class="{{ $cell }}">Incluidos</th>
                         <th class="{{ $cell }}">Sucursales con precio propio</th>
@@ -39,31 +42,42 @@
                     @foreach ($sizes as $size)
                         @foreach (\App\Enums\ToppingMode::cases() as $mode)
                             @php($price = $size->priceFor($mode))
-                            @continue(! $price)
-                            <tr class="border-b border-slate-100">
+                            @php($key = $price ? "size_prices.{$price->id}" : "new_prices.{$size->id}.{$mode->value}")
+                            @php($name = $price ? "size_prices[{$price->id}]" : "new_prices[{$size->id}][{$mode->value}]")
+                            <tr @class(['border-b border-slate-100', 'bg-slate-50 text-slate-500' => ! $price])>
                                 <td class="{{ $cell }} font-semibold text-slate-900">
                                     {{ $size->name }}
                                     @unless ($size->is_active) <x-admin.inactive-badge /> @endunless
                                 </td>
                                 <td class="{{ $cell }}">{{ $mode->label() }}</td>
                                 <td class="{{ $cell }}">
-                                    <input name="size_prices[{{ $price->id }}][price]" inputmode="decimal" required
+                                    <label class="flex min-h-11 items-center gap-2 text-sm text-slate-700">
+                                        <input type="hidden" name="{{ $name }}[sold]" value="0">
+                                        <input type="checkbox" name="{{ $name }}[sold]" value="1" @checked(old("{$key}.sold", (bool) $price))
+                                            @if ($price) data-was-sold @endif
+                                            aria-label="Se vende {{ $size->name }} {{ $mode->label() }}"
+                                            class="size-5 rounded border-slate-300 text-buza-blue focus:ring-buza-blue">
+                                        Se vende
+                                    </label>
+                                </td>
+                                <td class="{{ $cell }}">
+                                    <input name="{{ $name }}[price]" inputmode="decimal"
                                         aria-label="Precio {{ $size->name }} {{ $mode->label() }}"
-                                        value="{{ old("size_prices.{$price->id}.price", $price->price) }}"
-                                        @class([$field, 'border-red-500' => $errors->has("size_prices.{$price->id}.price")])>
+                                        value="{{ old("{$key}.price", $price?->price) }}"
+                                        @class([$field, 'border-red-500' => $errors->has("{$key}.price")])>
                                 </td>
                                 <td class="{{ $cell }}">
                                     @if ($mode->allowsToppings())
-                                        <input type="number" name="size_prices[{{ $price->id }}][included_toppings]" min="0"
-                                            max="{{ \App\Http\Requests\Admin\PriceRules::MAX_INCLUDED }}" required
+                                        <input type="number" name="{{ $name }}[included_toppings]" min="0"
+                                            max="{{ \App\Http\Requests\Admin\PriceRules::MAX_INCLUDED }}"
                                             aria-label="Incluidos {{ $size->name }} {{ $mode->label() }}"
-                                            value="{{ old("size_prices.{$price->id}.included_toppings", $price->included_toppings) }}"
-                                            @class([$field, 'border-red-500' => $errors->has("size_prices.{$price->id}.included_toppings")])>
+                                            value="{{ old("{$key}.included_toppings", $price?->included_toppings) }}"
+                                            @class([$field, 'border-red-500' => $errors->has("{$key}.included_toppings")])>
                                     @else
                                         <span class="text-slate-500">0</span>
                                     @endif
                                 </td>
-                                <td class="{{ $cell }} text-slate-600">{{ $sizeOverrides[$price->id] ?? 0 }}</td>
+                                <td class="{{ $cell }} text-slate-600">{{ $price ? ($sizeOverrides[$price->id] ?? 0) : '—' }}</td>
                             </tr>
                         @endforeach
                     @endforeach
@@ -103,6 +117,42 @@
             </table>
         </section>
 
+        <section class="overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200" aria-labelledby="productos">
+            <h2 id="productos" class="px-5 pt-5 text-lg font-semibold text-slate-900">Productos con precio fijo</h2>
+            <p class="px-5 pt-1 text-sm text-slate-600">Vacío = sin precio: no se puede vender en las sucursales que no tengan precio propio.</p>
+            <table class="mt-3 w-full text-left text-base">
+                <thead class="border-b border-slate-200 text-sm text-slate-600">
+                    <tr>
+                        <th class="{{ $cell }}">Producto</th>
+                        <th class="{{ $cell }}">Precio base</th>
+                        <th class="{{ $cell }}">Sucursales con precio propio</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse ($products as $product)
+                        <tr class="border-b border-slate-100">
+                            <td class="{{ $cell }} font-semibold text-slate-900">
+                                {{ $product->category->name }} · {{ $product->name }}
+                                @unless ($product->is_active) <x-admin.inactive-badge /> @endunless
+                                @if ($product->price === null)
+                                    <span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">Sin precio</span>
+                                @endif
+                            </td>
+                            <td class="{{ $cell }}">
+                                <input name="product_prices[{{ $product->id }}]" inputmode="decimal" placeholder="Sin precio"
+                                    aria-label="Precio base {{ $product->category->name }} {{ $product->name }}"
+                                    value="{{ old("product_prices.{$product->id}", $product->price) }}"
+                                    @class([$field, 'border-red-500' => $errors->has("product_prices.{$product->id}")])>
+                            </td>
+                            <td class="{{ $cell }} text-slate-600">{{ $productOverrides[$product->id] ?? 0 }}</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="3" class="{{ $cell }} text-slate-600">No hay productos de precio fijo. Agrégalos en Productos.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </section>
+
         <x-form.button class="w-auto px-8">Guardar precios base</x-form.button>
     </form>
 
@@ -133,7 +183,11 @@
                             data-confirm="¿Aplicar el precio base de {{ $row['label'] }} en todas las sucursales?">
                             @csrf
                             <input type="hidden" name="{{ $row['field'] }}" value="{{ $row['id'] }}">
-                            <button type="submit" class="{{ $secondary }}">Aplicar precio base a todas</button>
+                            @if ($row['disabled'] ?? false)
+                                <span class="text-sm text-slate-600">Sin precio base: captúralo para poder aplicarlo.</span>
+                            @else
+                                <button type="submit" class="{{ $secondary }}">Aplicar precio base a todas</button>
+                            @endif
                         </form>
                     </li>
                 @endforeach

@@ -20,6 +20,8 @@ class BranchPricesRequest extends FormRequest
             'size_prices.*' => PriceRules::optional(),
             'extra_prices' => ['array'],
             'extra_prices.*' => PriceRules::optional(),
+            'product_prices' => ['array'],
+            'product_prices.*' => PriceRules::optional(),
         ];
     }
 
@@ -28,7 +30,7 @@ class BranchPricesRequest extends FormRequest
      */
     public function attributes(): array
     {
-        return ['size_prices.*' => 'precio', 'extra_prices.*' => 'precio del extra'];
+        return ['size_prices.*' => 'precio', 'extra_prices.*' => 'precio del extra', 'product_prices.*' => 'precio del producto'];
     }
 
     /**
@@ -36,7 +38,7 @@ class BranchPricesRequest extends FormRequest
      */
     public function messages(): array
     {
-        return ['size_prices.*.regex' => PriceRules::MESSAGE, 'extra_prices.*.regex' => PriceRules::MESSAGE];
+        return ['size_prices.*.regex' => PriceRules::MESSAGE, 'extra_prices.*.regex' => PriceRules::MESSAGE, 'product_prices.*.regex' => PriceRules::MESSAGE];
     }
 
     /**

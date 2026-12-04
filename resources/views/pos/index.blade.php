@@ -13,80 +13,103 @@
     @endphp
 
     <div x-data="posOrder" data-csrf="{{ csrf_token() }}" class="grid gap-6 lg:grid-cols-5">
-        {{-- Línea en armado (POS-02, POS-03) --}}
-        <section class="space-y-4 lg:col-span-3" aria-label="Armar helado">
-            <div class="{{ $panel }}">
-                <h2 class="{{ $heading }}">Producto</h2>
-                <div class="mt-2 flex flex-wrap gap-2">
-                    <template x-for="product in products" :key="product.id">
-                        <button type="button" class="{{ $chip }}" x-bind:class="productClass" x-on:click="selectProduct" x-text="product.name"></button>
-                    </template>
-                </div>
+        {{-- Pestañas por categoría (POS-12) y línea en armado (POS-02, POS-03) --}}
+        <section class="space-y-4 lg:col-span-3" aria-label="Agregar a la orden">
+            <div class="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Categorías" x-show="hasTabs" x-cloak>
+                <template x-for="tabOption in tabs" :key="tabOption.id">
+                    <button type="button" role="tab" class="{{ $chip }} shrink-0" x-bind:class="tabClass" x-bind:aria-selected="tabSelected"
+                        x-on:click="selectTab" x-text="tabOption.name"></button>
+                </template>
+            </div>
 
-                <h2 class="{{ $heading }} mt-4">Tamaño</h2>
-                <div class="mt-2 flex flex-wrap gap-2">
-                    <template x-for="sizeOption in sizes" :key="sizeOption.id">
-                        <button type="button" class="{{ $chip }} flex-col py-1" x-bind:class="sizeClass" x-on:click="selectSize">
-                            <span x-text="sizeOption.name"></span>
-                            <span class="text-sm font-normal" x-text="sizePriceText"></span>
+            <div class="{{ $panel }}" x-show="isFixedTab" x-cloak>
+                <h2 class="{{ $heading }}">Productos</h2>
+                <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <template x-for="fixedProduct in fixedProducts" :key="fixedProduct.id">
+                        <button type="button" class="{{ $chip }} min-h-16 flex-col py-2 text-center" x-bind:class="fixedClass"
+                            x-bind:disabled="fixedUnavailable" x-on:click="addFixed">
+                            <span class="break-words" x-text="fixedProduct.name"></span>
+                            <span class="text-sm font-normal" x-text="fixedPriceText"></span>
                         </button>
                     </template>
                 </div>
-
-                <h2 class="{{ $heading }} mt-4">Modalidad</h2>
-                <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <template x-for="modeOption in modes" :key="modeOption.value">
-                        <button type="button" class="{{ $chip }}" x-bind:class="modeClass" x-on:click="selectMode" x-text="modeOption.label"></button>
-                    </template>
-                </div>
+                <p class="mt-3 text-sm text-slate-600">Toca un producto para agregar una pieza; la cantidad se ajusta en la orden.</p>
             </div>
 
-            <div class="{{ $panel }}" x-show="allowsToppings" x-cloak>
-                <div class="flex items-center justify-between">
-                    <h2 class="{{ $heading }}">Toppings incluidos</h2>
-                    <span class="text-sm font-semibold text-slate-700" x-text="includedText"></span>
-                </div>
-                <div class="mt-2 flex flex-wrap gap-2">
-                    <template x-for="topping in modeToppings" :key="topping.id">
-                        <button type="button" class="{{ $chip }}" x-bind:class="includedClass" x-on:click="toggleIncluded" x-text="topping.name"></button>
-                    </template>
-                </div>
-
-                <template x-for="category in extraCategories" :key="category.code">
-                    <div class="mt-4">
-                        <h2 class="{{ $heading }}" x-text="category.title"></h2>
-                        <div class="mt-2 flex flex-wrap gap-2">
-                            <template x-for="topping in category.toppings" :key="topping.id">
-                                <button type="button" class="{{ $chip }} border-dashed border-slate-400 bg-white text-slate-800 hover:bg-slate-50"
-                                    x-on:click="addExtra" x-text="topping.name"></button>
-                            </template>
-                        </div>
+            <div class="space-y-4" x-show="isIceCreamTab">
+                <div class="{{ $panel }}">
+                    <h2 class="{{ $heading }}">Producto</h2>
+                    <div class="mt-2 flex flex-wrap gap-2">
+                        <template x-for="product in products" :key="product.id">
+                            <button type="button" class="{{ $chip }}" x-bind:class="productClass" x-on:click="selectProduct" x-text="product.name"></button>
+                        </template>
                     </div>
-                </template>
 
-                <ul class="mt-3 flex flex-wrap gap-2" aria-label="Extras cobrados">
-                    <template x-for="extra in extrasList" :key="extra.index">
-                        <li>
-                            <button type="button" class="{{ $chip }} border-amber-300 bg-amber-50 text-amber-900" x-on:click="removeExtra">
-                                <span x-text="extra.label"></span>
-                                <span class="ml-2" aria-hidden="true">×</span>
-                                <span class="sr-only">Quitar extra</span>
+                    <h2 class="{{ $heading }} mt-4">Tamaño</h2>
+                    <div class="mt-2 flex flex-wrap gap-2">
+                        <template x-for="sizeOption in sizes" :key="sizeOption.id">
+                            <button type="button" class="{{ $chip }} flex-col py-1" x-bind:class="sizeClass" x-on:click="selectSize">
+                                <span x-text="sizeOption.name"></span>
+                                <span class="text-sm font-normal" x-text="sizePriceText"></span>
                             </button>
-                        </li>
-                    </template>
-                </ul>
-            </div>
+                        </template>
+                    </div>
 
-            <div class="{{ $panel }} flex flex-wrap items-end gap-4">
-                <div class="min-w-48 flex-1">
-                    <label for="line-note" class="{{ $heading }}">Nota</label>
-                    <input id="line-note" type="text" maxlength="255" x-model="note" autocomplete="off"
-                        class="mt-2 block w-full rounded-lg border border-slate-300 px-4 py-3 text-lg">
+                    <h2 class="{{ $heading }} mt-4">Modalidad</h2>
+                    <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        <template x-for="modeOption in modes" :key="modeOption.value">
+                            <button type="button" class="{{ $chip }}" x-bind:class="modeClass" x-on:click="selectMode" x-text="modeOption.label"></button>
+                        </template>
+                    </div>
                 </div>
-                <button type="button" x-on:click="addLine" x-bind:disabled="cannotAddLine"
-                    class="inline-flex min-h-14 items-center rounded-xl bg-buza-blue px-6 text-lg font-semibold text-white disabled:opacity-50">
-                    <span>Agregar&nbsp;</span><span x-text="draftText"></span>
-                </button>
+
+                <div class="{{ $panel }}" x-show="allowsToppings" x-cloak>
+                    <div class="flex items-center justify-between">
+                        <h2 class="{{ $heading }}">Toppings incluidos</h2>
+                        <span class="text-sm font-semibold text-slate-700" x-text="includedText"></span>
+                    </div>
+                    <div class="mt-2 flex flex-wrap gap-2">
+                        <template x-for="topping in modeToppings" :key="topping.id">
+                            <button type="button" class="{{ $chip }}" x-bind:class="includedClass" x-on:click="toggleIncluded" x-text="topping.name"></button>
+                        </template>
+                    </div>
+
+                    <template x-for="category in extraCategories" :key="category.code">
+                        <div class="mt-4">
+                            <h2 class="{{ $heading }}" x-text="category.title"></h2>
+                            <div class="mt-2 flex flex-wrap gap-2">
+                                <template x-for="topping in category.toppings" :key="topping.id">
+                                    <button type="button" class="{{ $chip }} border-dashed border-slate-400 bg-white text-slate-800 hover:bg-slate-50"
+                                        x-on:click="addExtra" x-text="topping.name"></button>
+                                </template>
+                            </div>
+                        </div>
+                    </template>
+
+                    <ul class="mt-3 flex flex-wrap gap-2" aria-label="Extras cobrados">
+                        <template x-for="extra in extrasList" :key="extra.index">
+                            <li>
+                                <button type="button" class="{{ $chip }} border-amber-300 bg-amber-50 text-amber-900" x-on:click="removeExtra">
+                                    <span x-text="extra.label"></span>
+                                    <span class="ml-2" aria-hidden="true">×</span>
+                                    <span class="sr-only">Quitar extra</span>
+                                </button>
+                            </li>
+                        </template>
+                    </ul>
+                </div>
+
+                <div class="{{ $panel }} flex flex-wrap items-end gap-4">
+                    <div class="min-w-48 flex-1">
+                        <label for="line-note" class="{{ $heading }}">Nota</label>
+                        <input id="line-note" type="text" maxlength="255" x-model="note" autocomplete="off"
+                            class="mt-2 block w-full rounded-lg border border-slate-300 px-4 py-3 text-lg">
+                    </div>
+                    <button type="button" x-on:click="addLine" x-bind:disabled="cannotAddLine"
+                        class="inline-flex min-h-14 items-center rounded-xl bg-buza-blue px-6 text-lg font-semibold text-white disabled:opacity-50">
+                        <span>Agregar&nbsp;</span><span x-text="draftText"></span>
+                    </button>
+                </div>
             </div>
         </section>
 
@@ -98,15 +121,26 @@
                     <span class="text-sm text-slate-600">Próximo folio: <span x-text="nextFolio"></span></span>
                 </div>
 
-                <p class="mt-3 text-base text-slate-600" x-show="emptyOrder">Agrega un helado.</p>
+                <p class="mt-3 text-base text-slate-600" x-show="emptyOrder">Agrega un producto.</p>
                 <ul class="mt-2 divide-y divide-slate-100">
                     <template x-for="line in lines" :key="line.uid">
-                        <li class="flex items-start justify-between gap-3 py-2">
-                            <div>
-                                <p class="font-semibold text-slate-900" x-text="line.title"></p>
+                        <li class="flex flex-wrap items-start justify-between gap-3 py-2">
+                            <div class="min-w-0 flex-1">
+                                <p class="font-semibold break-words text-slate-900" x-text="line.title"></p>
                                 <p class="text-sm text-slate-600" x-text="line.details"></p>
                             </div>
                             <div class="flex items-center gap-2">
+                                <div class="flex items-center gap-1" x-show="isFixedLine">
+                                    <button type="button" x-on:click="decrementLine" x-bind:disabled="cannotDecrement"
+                                        class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 text-lg text-slate-700 disabled:opacity-40">
+                                        <span aria-hidden="true">−</span><span class="sr-only">Una pieza menos</span>
+                                    </button>
+                                    <span class="min-w-8 text-center text-lg font-semibold" x-text="lineQuantityText" aria-live="polite"></span>
+                                    <button type="button" x-on:click="incrementLine" x-bind:disabled="cannotIncrement"
+                                        class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 text-lg text-slate-700 disabled:opacity-40">
+                                        <span aria-hidden="true">+</span><span class="sr-only">Una pieza más</span>
+                                    </button>
+                                </div>
                                 <span class="font-semibold" x-text="lineText"></span>
                                 <button type="button" x-on:click="removeLine"
                                     class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 text-slate-700">

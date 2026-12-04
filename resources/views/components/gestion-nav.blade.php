@@ -30,13 +30,16 @@
         @if ($user->isAdmin() && $mode === \App\Enums\AppMode::Admin)
             <a href="{{ route('admin.cash-sessions.index') }}" class="{{ request()->routeIs('admin.cash-sessions.*') ? $current : $idle }}">Cajas</a>
             <a href="{{ route('admin.sales.index') }}" class="{{ request()->routeIs('admin.sales.*') ? $current : $idle }}">Ventas</a>
+            <a href="{{ route('admin.reports.index') }}" class="{{ request()->routeIs('admin.reports.*') ? $current : $idle }}">Reportes</a>
             <a href="{{ route('admin.branches.index') }}" class="{{ request()->routeIs('admin.branches.*') ? $current : $idle }}">Sucursales</a>
             <a href="{{ route('admin.users.index') }}" class="{{ request()->routeIs('admin.users.*') ? $current : $idle }}">Usuarios</a>
+            <a href="{{ route('admin.categories.index') }}" class="{{ request()->routeIs('admin.categories.*') ? $current : $idle }}">Categorías</a>
             <a href="{{ route('admin.products.index') }}" class="{{ request()->routeIs('admin.products.*') ? $current : $idle }}">Productos</a>
             <a href="{{ route('admin.sizes.index') }}" class="{{ request()->routeIs('admin.sizes.*') ? $current : $idle }}">Tamaños</a>
             <a href="{{ route('admin.toppings.index') }}" class="{{ request()->routeIs('admin.toppings.*') ? $current : $idle }}">Toppings</a>
             <a href="{{ route('admin.prices.edit') }}" class="{{ request()->routeIs('admin.prices.*', 'admin.branch-prices.*') ? $current : $idle }}">Precios</a>
             <a href="{{ route('admin.settings.pos.edit') }}" class="{{ request()->routeIs('admin.settings.*') ? $current : $idle }}">Ajustes</a>
+            <a href="{{ route('admin.activity.index') }}" class="{{ request()->routeIs('admin.activity.*', 'admin.logins.*') ? $current : $idle }}">Bitácora</a>
             <a href="{{ route('branch.select') }}" class="{{ $idle }} border border-slate-300">Modo Venta</a>
         @elseif ($user->isAdmin())
             <form method="POST" action="{{ route('mode.admin') }}">

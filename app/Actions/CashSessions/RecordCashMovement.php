@@ -2,10 +2,12 @@
 
 namespace App\Actions\CashSessions;
 
+use App\Enums\ActivityAction;
 use App\Enums\CashMovementType;
 use App\Models\CashMovement;
 use App\Models\CashSession;
 use App\Models\User;
+use App\Services\Audit\ActivityLogger;
 use App\Services\Pricing\Money;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +20,8 @@ use Illuminate\Validation\ValidationException;
  */
 class RecordCashMovement
 {
+    public function __construct(private ActivityLogger $activity) {}
+
     /**
      * @throws AuthorizationException|ValidationException
      */
@@ -42,7 +46,7 @@ class RecordCashMovement
                 throw ValidationException::withMessages(['amount' => 'La caja es de un día anterior: ciérrala antes de seguir.']);
             }
 
-            return CashMovement::create([
+            $movement = CashMovement::create([
                 'cash_session_id' => $locked->id,
                 'branch_id' => $locked->branch_id,
                 'user_id' => $user->id,
@@ -51,6 +55,15 @@ class RecordCashMovement
                 'reason' => trim($reason),
                 'moved_at' => now(),
             ]);
+
+            $this->activity->log(ActivityAction::CashMovementCreated, $movement, [
+                'type' => $type->value,
+                'amount' => $amount->toDecimal(),
+                'reason' => $movement->reason,
+                'cash_session_id' => $locked->id,
+            ], $user);
+
+            return $movement;
         });
     }
 }

@@ -22,12 +22,13 @@ class BranchPriceController extends Controller
             'branch' => $branch,
             'sizeRows' => $prices->sizeRows($branch),
             'extraRows' => $prices->extraRows($branch),
+            'productRows' => $prices->productRows($branch),
         ]);
     }
 
     public function update(BranchPricesRequest $request, Branch $branch, SetBranchPrices $setBranchPrices): RedirectResponse
     {
-        $setBranchPrices->handle($branch, $request->overrides('size_prices'), $request->overrides('extra_prices'));
+        $setBranchPrices->handle($branch, $request->overrides('size_prices'), $request->overrides('extra_prices'), $request->overrides('product_prices'));
 
         return redirect()->route('admin.branch-prices.edit', $branch)->with('status', "Se guardaron los precios de {$branch->name}.");
     }

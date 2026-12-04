@@ -5,6 +5,7 @@ namespace App\Services\Legacy;
 use App\Actions\Catalog\SaveTopping;
 use App\Enums\ToppingMode;
 use App\Models\Product;
+use App\Models\ProductCategory;
 use App\Models\Size;
 use App\Models\SizePrice;
 use App\Models\Topping;
@@ -218,7 +219,7 @@ class LegacyCatalogImporter
             }
 
             (new Product(['name' => $name, 'sort_order' => $order + 1, 'is_active' => true, 'show_on_website' => true]))
-                ->forceFill(['slug' => UniqueSlug::for(Product::class, $name, 'producto')])
+                ->forceFill(['slug' => UniqueSlug::for(Product::class, $name, 'producto'), 'category_id' => ProductCategory::iceCream()->id])
                 ->save();
             $this->report->count('products_created');
         }

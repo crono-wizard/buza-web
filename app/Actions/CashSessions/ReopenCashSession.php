@@ -3,10 +3,12 @@
 namespace App\Actions\CashSessions;
 
 use App\Data\CashTotals;
+use App\Enums\ActivityAction;
 use App\Enums\AdjustmentReason;
 use App\Models\CashSession;
 use App\Models\CashSessionAdjustment;
 use App\Models\User;
+use App\Services\Audit\ActivityLogger;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -19,6 +21,8 @@ use Illuminate\Validation\ValidationException;
  */
 class ReopenCashSession
 {
+    public function __construct(private ActivityLogger $activity) {}
+
     /**
      * @throws AuthorizationException|ValidationException
      */
@@ -46,6 +50,11 @@ class ReopenCashSession
             }
 
             $replaced = CashTotals::fromRecord($locked);
+            $replacedClosing = [
+                'closed_at' => $locked->closed_at?->format('Y-m-d H:i:s'),
+                'net_total' => $replaced->money('net_total')->toDecimal(),
+                'cash_difference' => $replaced->cashDifference?->toDecimal(),
+            ];
 
             CashSessionAdjustment::create([
                 'cash_session_id' => $locked->id,
@@ -69,6 +78,8 @@ class ReopenCashSession
                 'reopened_at' => now(),
                 'reopened_by' => $admin->id,
             ])->save();
+
+            $this->activity->log(ActivityAction::CashSessionReopened, $locked, ['replaced_closing' => $replacedClosing], $admin);
 
             return $locked;
         });
