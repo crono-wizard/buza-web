@@ -3,12 +3,14 @@ import Alpine from '@alpinejs/csp';
 
 import confirmSubmit from './components/confirmSubmit';
 import posOrder from './components/posOrder';
-import printPage from './components/printPage';
+import printButton from './components/printButton';
+import printerSettings from './components/printerSettings';
 import twoFactorChallenge from './components/twoFactorChallenge';
 
 Alpine.data('confirmSubmit', confirmSubmit);
 Alpine.data('posOrder', posOrder);
-Alpine.data('printPage', printPage);
+Alpine.data('printButton', printButton);
+Alpine.data('printerSettings', printerSettings);
 Alpine.data('twoFactorChallenge', twoFactorChallenge);
 
 Alpine.start();

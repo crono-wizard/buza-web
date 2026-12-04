@@ -57,6 +57,7 @@ class PosController extends Controller
             'total' => $sale->total,
             'change' => $sale->change()?->toDecimal(),
             'ticketUrl' => route('pos.sales.ticket', $sale),
+            'printUrl' => route('pos.sales.prints.store', $sale),
             'saleUrl' => route('pos.sales.show', $sale),
             'nextKey' => (string) Str::uuid(),
             'nextFolio' => FolioGenerator::format($branch->code, $branch->fresh()->last_folio_number + 1),

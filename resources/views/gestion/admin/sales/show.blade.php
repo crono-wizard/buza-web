@@ -8,8 +8,7 @@
         <div class="flex gap-2">
             <a href="{{ route('admin.cash-sessions.show', $sale->cash_session_id) }}"
                 class="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-5 text-base font-medium text-slate-700 hover:bg-slate-50">Ver corte</a>
-            <a href="{{ route('admin.sales.ticket', $sale) }}"
-                class="inline-flex min-h-11 items-center rounded-lg bg-buza-blue px-5 text-base font-semibold text-white hover:bg-buza-blue/90">Imprimir</a>
+            <x-print-button :url="route('admin.sales.prints.store', $sale)" job="reprint" label="Reimprimir" />
         </div>
     </div>
 

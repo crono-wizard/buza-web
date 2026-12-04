@@ -60,9 +60,4 @@ class CashSessionController extends Controller
     {
         return view('pos.cash.show', ['report' => CashReport::for($cashSession)]);
     }
-
-    public function print(CashSession $cashSession): View
-    {
-        return view('print.cash-report', ['report' => CashReport::for($cashSession), 'back' => route('pos.cash.show', $cashSession)]);
-    }
 }

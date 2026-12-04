@@ -16,3 +16,13 @@
 [x-cloak] {
     display: none !important;
 }
+
+/* Hidden iframe of the browser print driver (resources/js/printing/browser-driver.js). */
+.print-frame {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    width: 0;
+    height: 0;
+    border: 0;
+}

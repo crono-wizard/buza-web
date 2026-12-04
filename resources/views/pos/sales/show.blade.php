@@ -5,8 +5,7 @@
 @section('page')
     <div class="flex flex-wrap items-center justify-between gap-4">
         <h1 class="text-2xl font-semibold text-slate-900">Venta</h1>
-        <a href="{{ route('pos.sales.ticket', $sale) }}"
-            class="inline-flex min-h-11 items-center rounded-lg bg-buza-blue px-5 text-base font-semibold text-white hover:bg-buza-blue/90">Imprimir</a>
+        <x-print-button :url="route('pos.sales.prints.store', $sale)" job="reprint" label="Reimprimir" />
     </div>
 
     <div class="mt-6">@include('pos.sales._detail')</div>

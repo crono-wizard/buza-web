@@ -28,8 +28,7 @@
                         <span @class(['text-lg font-semibold', 'text-slate-500 line-through' => $sale->isVoided()])>@money($sale->total)</span>
                         <a href="{{ route('pos.sales.show', $sale) }}"
                             class="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 text-base font-medium text-slate-700 hover:bg-slate-50">Ver</a>
-                        <a href="{{ route('pos.sales.ticket', $sale) }}"
-                            class="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 text-base font-medium text-slate-700 hover:bg-slate-50">Imprimir</a>
+                        <x-print-button :url="route('pos.sales.prints.store', $sale)" job="reprint" label="Reimprimir" :primary="false" />
                     </div>
                 </li>
             @empty

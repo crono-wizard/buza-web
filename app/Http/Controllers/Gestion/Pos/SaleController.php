@@ -13,7 +13,7 @@ use Illuminate\View\View;
 
 /**
  * Sales of the active branch (POS, ANU-01..02): list of the open session,
- * detail, ticket and void. {sale} is resolved through BranchScope.
+ * detail and void (tickets: SalePrintController). {sale} is resolved through BranchScope.
  */
 class SaleController extends Controller
 {
@@ -35,11 +35,6 @@ class SaleController extends Controller
             'sale' => $sale,
             'canVoid' => ! $sale->isVoided() && ($sale->cashSession->isOpen() || request()->user()->isAdmin()),
         ]);
-    }
-
-    public function ticket(Sale $sale): View
-    {
-        return view('print.ticket', ['sale' => $sale->load(['items.toppings', 'user', 'branch']), 'back' => route('pos.sales.show', $sale)]);
     }
 
     public function void(VoidSaleRequest $request, Sale $sale, VoidSale $voidSale): RedirectResponse

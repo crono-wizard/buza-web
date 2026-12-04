@@ -93,6 +93,14 @@ class CashSession extends Model
     }
 
     /**
+     * @return HasMany<PrintLog, $this>
+     */
+    public function printLogs(): HasMany
+    {
+        return $this->hasMany(PrintLog::class);
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function openedBy(): BelongsTo

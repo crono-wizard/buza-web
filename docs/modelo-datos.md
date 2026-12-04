@@ -650,7 +650,7 @@ La cantidad de extras por categoría es el conteo de filas `kind='extra'`.
 | driver | VARCHAR(10) | no | `CHECK (driver IN ('browser','rawbt','qztray','pdf'))` |
 | sale_id | BIGINT UNSIGNED | sí | FK `sales` |
 | cash_session_id | BIGINT UNSIGNED | sí | FK `cash_sessions` |
-| manual_folio_batch_id | BIGINT UNSIGNED | sí | FK `manual_folio_batches` |
+| manual_folio_batch_id | BIGINT UNSIGNED | sí | FK `manual_folio_batches`. **Aún no existe** (P-40): se agrega con el módulo de talonarios; hasta entonces el `CHECK` es sobre `sale_id` y `cash_session_id`. |
 | user_id | BIGINT UNSIGNED | no | FK `users` |
 | created_at | DATETIME | no | |
 
@@ -777,6 +777,7 @@ La tabla `logs` legacy no se migra (su retención de 12 meses la haría casi irr
 ## Implementación del módulo de caja y POS (2026-12-05)
 
 - Migraciones `2026_12_05_000000..000003`: `settings`, `cash_sessions` + `cash_movements`, `sales` + `sale_items` + `sale_item_toppings`, `cash_session_adjustments`, con los `CHECK` de este documento.
+- Migración `2026_12_06_000000`: `print_logs` (tipos, drivers y exactamente una referencia: venta o sesión de caja), sin `manual_folio_batch_id` por ahora.
 - `cash_sessions.open_scope_key` es columna generada `STORED` (`IF(closed_at IS NULL, scope_key, NULL)`) con `UNIQUE`.
 - `sales.manual_folio_batch_id` se crea sin FK; la FK llega con la tabla de talonarios.
 - `sales.idempotency_key` `CHAR(36)` `UNIQUE` (POS-09).
