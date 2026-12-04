@@ -2,9 +2,11 @@
 
 namespace App\Actions\CashSessions;
 
+use App\Enums\ActivityAction;
 use App\Models\Branch;
 use App\Models\CashSession;
 use App\Models\User;
+use App\Services\Audit\ActivityLogger;
 use App\Services\CashSessions\CashSessionScope;
 use App\Services\CashSessions\CurrentCashSession;
 use App\Services\Pricing\Money;
@@ -21,6 +23,7 @@ class OpenCashSession
     public function __construct(
         private CashSessionScope $scope,
         private CurrentCashSession $current,
+        private ActivityLogger $activity,
     ) {}
 
     /**
@@ -47,7 +50,7 @@ class OpenCashSession
         $now = now()->toImmutable();
 
         try {
-            return CashSession::create([
+            $session = CashSession::create([
                 'branch_id' => $branch->id,
                 'scope_key' => $this->scope->key($branch, $user),
                 'business_date' => $this->scope->businessDate($now)->toDateString(),
@@ -59,5 +62,9 @@ class OpenCashSession
             // Someone opened it at the same moment.
             throw ValidationException::withMessages(['opening_float' => 'Ya hay una caja abierta en esta sucursal.']);
         }
+
+        $this->activity->log(ActivityAction::CashSessionOpened, $session, ['opening_float' => $openingFloat->toDecimal()], $user);
+
+        return $session;
     }
 }

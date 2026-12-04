@@ -1,6 +1,8 @@
 /**
- * Punto de venta (POS-02..09): arma la orden, muestra el desglose en vivo con
- * los precios de la sucursal y envía la venta. Los importes que se muestran
+ * Punto de venta (POS-02..12): pestañas por categoría (Helados se arma por
+ * tamaño y toppings; las demás agregan productos de precio fijo con cantidad),
+ * desglose en vivo con los precios de la sucursal y envío de la venta.
+ * Un producto sin precio en la sucursal se muestra "Sin precio" y no se vende. Los importes que se muestran
  * aquí son solo informativos: el servidor recalcula todo al confirmar.
  *
  * Datos iniciales en <script type="application/json" id="pos-data">; el token
@@ -51,11 +53,30 @@ export function discountCents(type, value, subtotal) {
     return Math.min(Math.floor((parsed + 50) / 100) * 100, subtotal);
 }
 
+export const MAX_QUANTITY = 99;
+
+/** Línea de producto fijo: el importe es precio × cantidad (P-42). */
+export function fixedLine({ uid, productId, name, unitCents, quantity }) {
+    return {
+        uid,
+        kind: 'fixed',
+        productId,
+        name,
+        unitCents,
+        quantity,
+        cents: unitCents * quantity,
+        title: name,
+        details: quantity > 1 ? `${quantity} x ${formatCents(unitCents)}` : '',
+    };
+}
+
 const SELECTED = 'border-buza-blue bg-buza-blue text-white';
 const IDLE = 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50';
 const DISABLED = 'border-slate-200 bg-slate-100 text-slate-400';
 
 export default () => ({
+    tabs: [],
+    tabId: null,
     products: [],
     sizes: [],
     modes: [],
@@ -106,6 +127,7 @@ export default () => ({
     init() {
         const data = JSON.parse(document.getElementById('pos-data').textContent);
         Object.assign(this, {
+            tabs: data.tabs ?? [],
             products: data.products,
             sizes: data.sizes,
             modes: data.modes,
@@ -117,7 +139,102 @@ export default () => ({
             nextFolio: data.nextFolio,
         });
         this.csrf = this.$el.dataset.csrf;
+        this.tabId = this.tabs[0]?.id ?? null;
         this.resetDraft();
+    },
+
+    // ----- Pestañas por categoría (POS-12) -----
+
+    get currentTab() {
+        return this.tabs.find((tab) => tab.id === this.tabId) ?? null;
+    },
+
+    get isIceCreamTab() {
+        return this.currentTab?.kind === 'ice_cream';
+    },
+
+    get isFixedTab() {
+        return this.currentTab?.kind === 'fixed';
+    },
+
+    get hasTabs() {
+        return this.tabs.length > 1;
+    },
+
+    get fixedProducts() {
+        return this.isFixedTab ? this.currentTab.products : [];
+    },
+
+    selectTab() {
+        this.tabId = this.tabOption.id;
+    },
+
+    tabClass() {
+        return this.tabOption.id === this.tabId ? SELECTED : IDLE;
+    },
+
+    tabSelected() {
+        return this.tabOption.id === this.tabId ? 'true' : 'false';
+    },
+
+    // ----- Productos de precio fijo -----
+
+    fixedPriceText() {
+        return this.fixedProduct.price === null ? 'Sin precio' : formatCents(parseCents(this.fixedProduct.price));
+    },
+
+    fixedUnavailable() {
+        return this.fixedProduct.price === null;
+    },
+
+    fixedClass() {
+        return this.fixedProduct.price === null ? DISABLED : IDLE;
+    },
+
+    /** Agrega una pieza; si el producto ya está en la orden, suma a su cantidad. */
+    addFixed() {
+        const product = this.fixedProduct;
+        if (product.price === null) {
+            return;
+        }
+        const existing = this.lines.find((line) => line.kind === 'fixed' && line.productId === product.id);
+        if (existing) {
+            this.setQuantity(existing.uid, existing.quantity + 1);
+        } else {
+            this.lineSeq += 1;
+            const unitCents = parseCents(product.price);
+            this.lines = [...this.lines, fixedLine({ uid: this.lineSeq, productId: product.id, name: product.name, unitCents, quantity: 1 })];
+        }
+        this.errors = [];
+    },
+
+    setQuantity(uid, quantity) {
+        const value = Math.min(Math.max(quantity, 1), MAX_QUANTITY);
+        this.lines = this.lines.map((line) => (line.uid === uid ? fixedLine({ ...line, quantity: value }) : line));
+    },
+
+    incrementLine() {
+        this.setQuantity(this.line.uid, this.line.quantity + 1);
+    },
+
+    decrementLine() {
+        this.setQuantity(this.line.uid, this.line.quantity - 1);
+    },
+
+    isFixedLine() {
+        return this.line.kind === 'fixed';
+    },
+
+    cannotDecrement() {
+        return this.line.quantity <= 1;
+    },
+
+    cannotIncrement() {
+        return this.line.quantity >= MAX_QUANTITY;
+    },
+
+    lineQuantityText() {
+        return String(this.line.quantity);
     },
 
     // ----- Línea en armado -----
@@ -265,6 +382,8 @@ export default () => ({
         const product = this.products.find((item) => item.id === this.productId);
         this.lines = [...this.lines, {
             uid: this.lineSeq,
+            kind: 'ice_cream',
+            quantity: 1,
             productId: this.productId,
             sizeId: this.sizeId,
             mode: this.mode,
@@ -310,7 +429,7 @@ export default () => ({
     },
 
     cancelOrder() {
-        if (this.hasLines && window.confirm('¿Cancelar la orden? Se quitarán todos los helados.')) {
+        if (this.hasLines && window.confirm('¿Cancelar la orden? Se quitará todo lo agregado.')) {
             this.resetOrder();
         }
     },
@@ -455,7 +574,13 @@ export default () => ({
     payload() {
         return {
             idempotency_key: this.idempotencyKey,
-            lines: this.lines.map((line) => ({
+            lines: this.lines.map((line) => (line.kind === 'fixed' ? {
+                kind: 'fixed',
+                product_id: line.productId,
+                quantity: line.quantity,
+                note: null,
+            } : {
+                kind: 'ice_cream',
                 product_id: line.productId,
                 size_id: line.sizeId,
                 topping_mode: line.mode,

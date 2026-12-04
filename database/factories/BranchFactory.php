@@ -12,11 +12,18 @@ use Illuminate\Support\Str;
 class BranchFactory extends Factory
 {
     /**
+     * Prefix of every random code. Tests that need a known branch give it a
+     * fixed code (PAD, REF, CEN…), which must never start with this letter,
+     * or a random branch could collide with it (branches_code_unique).
+     */
+    public const RANDOM_CODE_PREFIX = 'Q';
+
+    /**
      * @return array<string, mixed>
      */
     public function definition(): array
     {
-        $code = fake()->unique()->regexify('[A-Z]{3}');
+        $code = fake()->unique()->regexify(self::RANDOM_CODE_PREFIX.'[A-Z]{2}');
         $name = 'Sucursal '.$code;
 
         return [

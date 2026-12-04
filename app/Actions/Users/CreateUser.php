@@ -2,8 +2,10 @@
 
 namespace App\Actions\Users;
 
+use App\Enums\ActivityAction;
 use App\Enums\Role;
 use App\Models\User;
+use App\Services\Audit\ActivityLogger;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -14,6 +16,8 @@ use Illuminate\Support\Facades\DB;
  */
 class CreateUser
 {
+    public function __construct(private ActivityLogger $activity) {}
+
     /**
      * @param  array{name: string, username: string, email: ?string}  $attributes
      * @param  list<int>  $branchIds
@@ -44,6 +48,11 @@ class CreateUser
             ])->save();
 
             $user->branches()->sync($isStaff ? $branchIds : []);
+
+            $this->activity->log(ActivityAction::UserCreated, $user, [
+                ...$this->activity->snapshot($user, ['name', 'username', 'email', 'role', 'can_record_cash_movements']),
+                'branches' => $user->branches()->orderBy('name')->pluck('name')->all(),
+            ]);
 
             return $user;
         });

@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Pos;
 
 use App\Data\SaleInput;
+use App\Enums\CategoryKind;
 use App\Enums\DiscountType;
 use App\Enums\PaymentMethod;
 use App\Http\Requests\Admin\PriceRules;
@@ -24,14 +25,16 @@ class StoreSaleRequest extends FormRequest
         return [
             'idempotency_key' => ['required', 'uuid'],
             'lines' => ['required', 'array', 'min:1', 'max:'.self::MAX_LINES],
+            'lines.*.kind' => ['nullable', Rule::enum(CategoryKind::class)],
             'lines.*.product_id' => ['required', 'integer'],
-            'lines.*.size_id' => ['required', 'integer'],
-            'lines.*.topping_mode' => ['required', 'string'],
-            'lines.*.included' => ['present', 'array', 'max:'.PriceRules::MAX_INCLUDED],
-            'lines.*.included.*' => ['integer'],
-            'lines.*.extras' => ['present', 'array', 'max:'.(2 * OrderBuilder::MAX_EXTRAS)],
-            'lines.*.extras.*.topping_id' => ['required', 'integer'],
-            'lines.*.extras.*.category' => ['required', 'string'],
+            'lines.*.quantity' => ['exclude_unless:lines.*.kind,fixed', 'required', 'integer', 'between:1,'.OrderBuilder::MAX_QUANTITY],
+            'lines.*.size_id' => ['exclude_if:lines.*.kind,fixed', 'required', 'integer'],
+            'lines.*.topping_mode' => ['exclude_if:lines.*.kind,fixed', 'required', 'string'],
+            'lines.*.included' => ['exclude_if:lines.*.kind,fixed', 'present', 'array', 'max:'.PriceRules::MAX_INCLUDED],
+            'lines.*.included.*' => ['exclude_if:lines.*.kind,fixed', 'integer'],
+            'lines.*.extras' => ['exclude_if:lines.*.kind,fixed', 'present', 'array', 'max:'.(2 * OrderBuilder::MAX_EXTRAS)],
+            'lines.*.extras.*.topping_id' => ['exclude_if:lines.*.kind,fixed', 'required', 'integer'],
+            'lines.*.extras.*.category' => ['exclude_if:lines.*.kind,fixed', 'required', 'string'],
             'lines.*.note' => ['nullable', 'string', 'max:255'],
             'discount_type' => ['required', Rule::enum(DiscountType::class)],
             'discount_value' => [Rule::requiredIf(fn () => $this->input('discount_type') !== DiscountType::None->value), 'nullable', 'string', 'regex:'.PriceRules::PATTERN],
@@ -46,7 +49,7 @@ class StoreSaleRequest extends FormRequest
     public function attributes(): array
     {
         return [
-            'lines' => 'helados',
+            'lines' => 'productos',
             'discount_type' => 'tipo de descuento',
             'discount_value' => 'descuento',
             'discount_reason' => 'motivo del descuento',
@@ -66,7 +69,7 @@ class StoreSaleRequest extends FormRequest
             'card_amount.regex' => PriceRules::MESSAGE,
             'cash_received.regex' => PriceRules::MESSAGE,
             'idempotency_key.*' => 'La orden no es válida. Recarga la página.',
-            'lines.*.*' => 'Un helado de la orden no es válido. Quítalo y vuelve a agregarlo.',
+            'lines.*.*' => 'Una línea de la orden no es válida. Quítala y vuelve a agregarla.',
         ];
     }
 
@@ -76,7 +79,13 @@ class StoreSaleRequest extends FormRequest
 
         return new SaleInput(
             idempotencyKey: $this->validated('idempotency_key'),
-            lines: array_map(fn (array $line) => [
+            lines: array_map(fn (array $line) => ($line['kind'] ?? null) === CategoryKind::Fixed->value ? [
+                'kind' => CategoryKind::Fixed->value,
+                'product_id' => (int) $line['product_id'],
+                'quantity' => (int) $line['quantity'],
+                'note' => $line['note'] ?? null,
+            ] : [
+                'kind' => CategoryKind::IceCream->value,
                 'product_id' => (int) $line['product_id'],
                 'size_id' => (int) $line['size_id'],
                 'topping_mode' => $line['topping_mode'],

@@ -3,10 +3,20 @@
 namespace App\Providers;
 
 use App\Listeners\RecordAuthenticationEvents;
+use App\Models\Branch;
+use App\Models\CashMovement;
+use App\Models\CashSession;
+use App\Models\Product;
+use App\Models\ProductCategory;
+use App\Models\Sale;
+use App\Models\Size;
+use App\Models\Topping;
+use App\Models\ToppingCategory;
 use App\Models\User;
 use App\Services\Branches\BranchContext;
 use App\Services\CashSessions\CashSessionScope;
 use App\Services\CashSessions\PerBranchDailyScope;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
@@ -39,6 +49,20 @@ class AppServiceProvider extends ServiceProvider
         URL::forceHttps($this->app->isProduction());
 
         Event::subscribe(RecordAuthenticationEvents::class);
+
+        // Short, stable names in activity_logs.subject_type (not class names).
+        Relation::morphMap([
+            'user' => User::class,
+            'branch' => Branch::class,
+            'product_category' => ProductCategory::class,
+            'product' => Product::class,
+            'size' => Size::class,
+            'topping' => Topping::class,
+            'topping_category' => ToppingCategory::class,
+            'sale' => Sale::class,
+            'cash_session' => CashSession::class,
+            'cash_movement' => CashMovement::class,
+        ]);
 
         // Visible URLs in Spanish: /admin/usuarios/crear, /admin/usuarios/{user}/editar.
         Route::resourceVerbs(['create' => 'crear', 'edit' => 'editar']);

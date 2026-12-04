@@ -17,7 +17,8 @@ use Illuminate\Support\Collection;
 /**
  * Totals and breakdown of a session from its sales and movements (CAJ-04,
  * CAJ-05, CAJ-06): the live corte, the closing and every adjustment use it.
- * Voided sales do not add up; they are listed, marked "after close" when the
+ * "Helados" counts ice creams only; fixed-price pieces are in the breakdown
+ * by category (P-42). Voided sales do not add up; they are listed, marked "after close" when the
  * session is closed and they are not in its original corte.
  * expected cash = opening float + cash sold − withdrawals − expenses.
  */
@@ -29,6 +30,7 @@ class CashSessionSummaryBuilder
         $sales = $session->sales()->with(['items.toppings', 'voidedBy'])->orderBy('id')->get();
         $completed = $sales->reject->isVoided();
         $items = $completed->flatMap->items;
+        $iceCreams = $items->filter->isIceCream();
         $movements = $session->movements()->with('user')->orderBy('id')->get();
 
         $sum = fn (Collection $rows, string $column) => $rows->reduce(fn (Money $total, $row) => $total->plus(Money::of($row->{$column})), Money::zero());
@@ -41,7 +43,7 @@ class CashSessionSummaryBuilder
         return new CashTotals(
             counts: [
                 'sales_count' => $completed->count(),
-                'items_count' => $items->sum('quantity'),
+                'items_count' => $iceCreams->count(),
                 'voided_count' => $sales->count() - $completed->count(),
                 'manual_sales_count' => $completed->where('is_manual', true)->count(),
             ],
@@ -59,9 +61,11 @@ class CashSessionSummaryBuilder
             countedCash: $countedCash,
             cashDifference: $countedCash?->minus($expected),
             summary: [
+                // P-42: pieces per category (Helados and the fixed-price ones); sizes and modes are ice cream only.
+                'categories' => $this->groupItems($items, fn (SaleItem $item) => $item->category_name),
                 'products' => $this->groupItems($items, fn (SaleItem $item) => $item->product_name),
-                'sizes' => $this->groupItems($items, fn (SaleItem $item) => $item->size_name),
-                'modes' => $this->groupItems($items, fn (SaleItem $item) => $item->topping_mode->label()),
+                'sizes' => $this->groupItems($iceCreams, fn (SaleItem $item) => $item->size_name),
+                'modes' => $this->groupItems($iceCreams, fn (SaleItem $item) => $item->topping_mode->label()),
                 'toppings' => $this->toppings($items),
                 'discounts' => $this->discounts($completed),
                 'movements' => $movements->map(fn (CashMovement $movement) => [

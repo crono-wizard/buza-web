@@ -30,6 +30,7 @@ Si una tarea depende de una pregunta abierta `P-xx` sin resolver, se señala y s
 - Archivos pequeños con una sola responsabilidad. Controladores delgados.
 - Multi-sucursal con `branch_id` y `BranchScope` (falla cerrado). Nunca una tabla por sucursal.
 - Dinero en `DECIMAL(10,2)` y cálculos centralizados en `app/Services/Pricing`. Nunca `float` para dinero.
+- Ningún precio nuevo en código ni semillas; los precios se capturan desde la app. Los seeders nunca sobrescriben datos existentes (nada de `updateOrCreate` sobre precios) y `CatalogSeeder` solo corre en local y testing.
 - Los importes, folios, fechas y horas los calcula siempre el servidor; nunca confiar en valores del cliente.
 - Cortes de caja cerrados nunca se sobrescriben: los cambios posteriores generan ajustes (`cash_session_adjustments`) y el corte se muestra como "Ajustado".
 - Tickets y cortes: un solo `TicketDocument` renderizado a HTML y a ESC/POS; los drivers de impresión (navegador, RawBT, QZ Tray futuro) viven en `resources/js/printing` y son intercambiables. iPad/iOS fuera de alcance.

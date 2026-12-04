@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Actions\Catalog\CreateSize;
 use App\Actions\Catalog\SaveTopping;
 use App\Models\Product;
+use App\Models\ProductCategory;
 use App\Models\Size;
 use App\Models\Topping;
 use App\Models\ToppingCategory;
@@ -12,9 +13,12 @@ use App\Support\UniqueSlug;
 use Illuminate\Database\Seeder;
 
 /**
- * Initial catalog (docs/modelo-datos.md §7) for environments without the legacy
- * database: the legacy sizes, prices and toppings. With a copy of buza.db use
- * buza:import-legacy-catalog instead. Idempotent: existing rows are not touched.
+ * Initial catalog (docs/modelo-datos.md §7) for local development and tests
+ * only: the legacy sizes, prices and toppings. In staging and production the
+ * catalog comes from buza:import-legacy-catalog and is captured in the app, so
+ * this seeder does nothing there. Idempotent: rows that already exist are
+ * never touched (a price edited in the app is kept). No new prices may be
+ * added here (P-42): prices are captured in the app.
  */
 class CatalogSeeder extends Seeder
 {
@@ -43,12 +47,18 @@ class CatalogSeeder extends Seeder
 
     public function run(CreateSize $createSize, SaveTopping $saveTopping): void
     {
+        if (! app()->environment(['local', 'testing'])) {
+            $this->command?->warn('CatalogSeeder solo corre en local y testing: en este entorno el catálogo se importa (buza:import-legacy-catalog) y se captura en la app.');
+
+            return;
+        }
+
         $this->call(ToppingCategorySeeder::class);
 
         foreach (self::PRODUCTS as $order => $name) {
             if (! Product::where('name', $name)->exists()) {
                 (new Product(['name' => $name, 'sort_order' => $order + 1, 'is_active' => true, 'show_on_website' => true]))
-                    ->forceFill(['slug' => UniqueSlug::for(Product::class, $name, 'producto')])
+                    ->forceFill(['slug' => UniqueSlug::for(Product::class, $name, 'producto'), 'category_id' => ProductCategory::iceCream()->id])
                     ->save();
             }
         }

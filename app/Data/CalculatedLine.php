@@ -10,11 +10,17 @@ use App\Services\Pricing\Money;
 final readonly class CalculatedLine
 {
     public function __construct(
-        public PriceQuote $quote,
+        public PriceQuote|FixedQuote $quote,
         public int $quantity,
         public Money $subtotal,
         public Money $discount,
     ) {}
+
+    /** An ice cream (counted in "Helados"), not a fixed-price product. */
+    public function isIceCream(): bool
+    {
+        return $this->quote instanceof PriceQuote;
+    }
 
     public function total(): Money
     {

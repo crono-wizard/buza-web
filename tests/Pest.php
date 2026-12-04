@@ -2,13 +2,16 @@
 
 use App\Actions\CashSessions\OpenCashSession;
 use App\Actions\Sales\CompleteSale;
+use App\Actions\Sales\VoidSale;
 use App\Data\SaleInput;
 use App\Data\TicketDocument;
 use App\Enums\DiscountType;
 use App\Enums\PaymentMethod;
+use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\CashSession;
 use App\Models\Product;
+use App\Models\ProductCategory;
 use App\Models\Sale;
 use App\Models\Size;
 use App\Models\Topping;
@@ -39,6 +42,10 @@ use Tests\TestCase;
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');
+
+// Migrations that change existing data: run without RefreshDatabase (DDL
+// commits the transaction) and leave the test database migrated and empty.
+pest()->extend(TestCase::class)->in('Migrations');
 
 /*
 |--------------------------------------------------------------------------
@@ -225,4 +232,77 @@ function fullSale(object $pos): Sale
         'discount_type' => 'percent', 'discount_value' => '10', 'discount_reason' => 'Amiga',
         'cash_amount' => '100', 'card_amount' => '98', 'cash_received' => '150',
     ]);
+}
+
+/*
+| Reports helpers.
+*/
+
+/**
+ * Known sales for the reports, all today (Grande: none 80, sweet 105, healthy
+ * 115, mixed 115; extras sweet 10 / healthy 15):
+ * - Pádel (Ana): A none 80 cash; B sweet [Nuez, Fresa] + extra Nuez = 115 card;
+ *   C healthy [Granola, Fresa] + extra Granola (130) and none (80) = 210,
+ *   discount 10 "Cumpleaños" = 200 cash; D sweet [Nuez] + extra Nuez = 115,
+ *   10 % "Amiga" (rounded to pesos) = 103, voided by Ana with the session open.
+ * - Reforma (Luis): E product Chocolate mixed [Nuez, Granola] = 115, discount
+ *   5 "Cumpleaños" = 110 cash.
+ * Completed: Pádel 3 orders / 4 ice creams / gross 405 / discount 10 / net 395
+ * (cash 280, card 115, extras 25); all 4 / 5 / 520 / 15 / 505.
+ */
+function reportSales(): object
+{
+    $pos = posSetup();
+    $pad = openCash($pos->staff, $pos->branch, '500');
+
+    $sales = (object) ['pos' => $pos, 'padSession' => $pad];
+    $sales->a = sell($pos, [posLine($pos)]);
+    $sales->b = sell($pos, [posLine($pos, 'sweet', [$pos->sweet, $pos->both], [[$pos->sweet, 'sweet']])], 'card');
+    $sales->c = sell($pos, [posLine($pos, 'healthy', [$pos->healthy, $pos->both], [[$pos->healthy, 'healthy']]), posLine($pos)], 'cash', [
+        'discount_type' => 'amount', 'discount_value' => '10', 'discount_reason' => 'Cumpleaños',
+    ]);
+    $sales->d = sell($pos, [posLine($pos, 'sweet', [$pos->sweet], [[$pos->sweet, 'sweet']])], 'cash', [
+        'discount_type' => 'percent', 'discount_value' => '10', 'discount_reason' => 'Amiga',
+    ]);
+    app(VoidSale::class)->handle($pos->staff, $sales->d, 'Error de captura');
+
+    $sales->ref = Branch::factory()->create(['code' => 'REF', 'name' => 'Reforma']);
+    $sales->luis = User::factory()->forBranches($sales->ref)->create(['name' => 'Cajero Luis']);
+    $sales->refSession = openCash($sales->luis, $sales->ref, '100');
+    $other = (object) [...(array) $pos, 'branch' => $sales->ref, 'staff' => $sales->luis, 'product' => Product::factory()->create(['name' => 'Chocolate'])];
+    $sales->e = sell($other, [posLine($other, 'mixed', [$pos->sweet, $pos->healthy])], 'cash', [
+        'discount_type' => 'amount', 'discount_value' => '5', 'discount_reason' => 'Cumpleaños',
+    ]);
+
+    app(BranchContext::class)->hydrate(null);
+
+    return $sales;
+}
+
+/*
+| Catalog by categories (P-42) helpers.
+*/
+
+/** A category inserted by the migration: Helados, Panadería or Cafetería. */
+function productCategory(string $name): ProductCategory
+{
+    return ProductCategory::where('name', $name)->sole();
+}
+
+/** A fixed-price product of a category (Panadería by default); null price = "Sin precio". */
+function fixedProduct(string $name, ?string $price, string $category = 'Panadería', array $attributes = []): Product
+{
+    return Product::factory()->fixed(productCategory($category), $price)->create(['name' => $name, ...$attributes]);
+}
+
+/** A POS line of a fixed-price product. */
+function fixedSaleLine(Product $product, int $quantity = 1, ?string $note = null): array
+{
+    return ['kind' => 'fixed', 'product_id' => $product->id, 'quantity' => $quantity, 'note' => $note];
+}
+
+/** The latest activity log entry of an action. */
+function latestActivity(string $action): ActivityLog
+{
+    return ActivityLog::where('action', $action)->latest('id')->firstOrFail();
 }

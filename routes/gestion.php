@@ -2,14 +2,18 @@
 
 use App\Http\Controllers\Auth\TrustedDeviceController;
 use App\Http\Controllers\Auth\TwoFactorSetupController;
+use App\Http\Controllers\Gestion\Admin\ActivityLogController;
 use App\Http\Controllers\Gestion\Admin\ApplyBasePriceController;
 use App\Http\Controllers\Gestion\Admin\BranchController;
 use App\Http\Controllers\Gestion\Admin\BranchPriceController;
 use App\Http\Controllers\Gestion\Admin\CashPrintController as AdminCashPrintController;
 use App\Http\Controllers\Gestion\Admin\CashSessionController as AdminCashSessionController;
+use App\Http\Controllers\Gestion\Admin\CategoryController;
+use App\Http\Controllers\Gestion\Admin\LoginLogController;
 use App\Http\Controllers\Gestion\Admin\PosSettingsController;
 use App\Http\Controllers\Gestion\Admin\PriceController;
 use App\Http\Controllers\Gestion\Admin\ProductController;
+use App\Http\Controllers\Gestion\Admin\ReportController;
 use App\Http\Controllers\Gestion\Admin\SaleController as AdminSaleController;
 use App\Http\Controllers\Gestion\Admin\SalePrintController as AdminSalePrintController;
 use App\Http\Controllers\Gestion\Admin\SizeController;
@@ -126,6 +130,8 @@ Route::middleware(['auth', 'gestion.session', 'role:admin', 'mode:admin'])
         Route::post('usuarios/{user}/quitar-2fa', UserTwoFactorResetController::class)->name('users.reset-two-factor');
 
         // Catálogo (CAT-01..05): no destroy, items are deactivated.
+        Route::resource('categorias', CategoryController::class)
+            ->except(['show', 'destroy'])->parameters(['categorias' => 'category'])->names('categories');
         Route::resource('productos', ProductController::class)
             ->except(['show', 'destroy'])->parameters(['productos' => 'product'])->names('products');
         Route::resource('tamanos', SizeController::class)
@@ -159,4 +165,14 @@ Route::middleware(['auth', 'gestion.session', 'role:admin', 'mode:admin'])
         // Ticket texts and fiscal data (TIC-01, P-18).
         Route::get('ajustes/ticket', [TicketSettingsController::class, 'edit'])->name('settings.ticket.edit');
         Route::put('ajustes/ticket', [TicketSettingsController::class, 'update'])->name('settings.ticket.update');
+
+        // Reports (REP-03, REP-05, REP-07). REP-01/02 is the panel; REP-04 is cajas.
+        Route::get('reportes', [ReportController::class, 'index'])->name('reports.index');
+        Route::get('reportes/productos', [ReportController::class, 'products'])->name('reports.products');
+        Route::get('reportes/descuentos', [ReportController::class, 'discounts'])->name('reports.discounts');
+        Route::get('reportes/exportar', [ReportController::class, 'export'])->name('reports.export');
+
+        // Activity and access logs (BIT-03).
+        Route::get('bitacora/actividad', [ActivityLogController::class, 'index'])->name('activity.index');
+        Route::get('bitacora/accesos', [LoginLogController::class, 'index'])->name('logins.index');
     });

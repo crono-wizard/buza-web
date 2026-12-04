@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\Product;
+use App\Models\ProductCategory;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
 
@@ -16,6 +17,7 @@ class ProductFactory extends Factory
         $name = 'Helado '.Str::upper(Str::random(6));
 
         return [
+            'category_id' => fn () => ProductCategory::iceCream()->id,
             'name' => $name,
             'slug' => Str::slug($name),
             'description' => null,
@@ -23,6 +25,12 @@ class ProductFactory extends Factory
             'is_active' => true,
             'show_on_website' => false,
         ];
+    }
+
+    /** A fixed-price product of the given category, with an optional base price. */
+    public function fixed(ProductCategory $category, ?string $price = null): static
+    {
+        return $this->state(fn () => ['category_id' => $category->id, 'price' => $price]);
     }
 
     public function inactive(): static

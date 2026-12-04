@@ -2,8 +2,10 @@
 
 namespace App\Actions\CashSessions;
 
+use App\Enums\ActivityAction;
 use App\Models\CashSession;
 use App\Models\User;
+use App\Services\Audit\ActivityLogger;
 use App\Services\CashSessions\CashSessionSummaryBuilder;
 use App\Services\Pricing\Money;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +18,10 @@ use Illuminate\Validation\ValidationException;
  */
 class CloseCashSession
 {
-    public function __construct(private CashSessionSummaryBuilder $summary) {}
+    public function __construct(
+        private CashSessionSummaryBuilder $summary,
+        private ActivityLogger $activity,
+    ) {}
 
     /**
      * @throws ValidationException
@@ -43,6 +48,13 @@ class CloseCashSession
                 'closed_at' => $closedAt,
                 'closed_by' => $user->id,
             ])->save();
+
+            $this->activity->log(ActivityAction::CashSessionClosed, $locked, [
+                'expected_cash' => $totals->money('expected_cash')->toDecimal(),
+                'counted_cash' => $countedCash?->toDecimal(),
+                'cash_difference' => $totals->cashDifference?->toDecimal(),
+                'net_total' => $totals->money('net_total')->toDecimal(),
+            ], $user);
 
             return $locked;
         });

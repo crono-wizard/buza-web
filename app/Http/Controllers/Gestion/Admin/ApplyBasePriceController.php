@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Gestion\Admin;
 use App\Actions\Pricing\ApplyBasePriceToAllBranches;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ApplyBasePriceRequest;
+use App\Models\Product;
 use App\Models\SizePrice;
 use App\Models\ToppingCategory;
 use Illuminate\Http\RedirectResponse;
@@ -20,6 +21,7 @@ class ApplyBasePriceController extends Controller
         $removed = $apply->handle(
             $request->filled('size_price_id') ? SizePrice::findOrFail($request->integer('size_price_id')) : null,
             $request->filled('topping_category_id') ? ToppingCategory::findOrFail($request->integer('topping_category_id')) : null,
+            $request->filled('product_id') ? Product::findOrFail($request->integer('product_id')) : null,
         );
 
         $status = $removed === 0

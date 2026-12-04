@@ -2,7 +2,9 @@
 
 namespace App\Actions\Branches;
 
+use App\Enums\ActivityAction;
 use App\Models\Branch;
+use App\Services\Audit\ActivityLogger;
 use App\Support\UniqueSlug;
 
 /**
@@ -11,6 +13,8 @@ use App\Support\UniqueSlug;
  */
 class CreateBranch
 {
+    public function __construct(private ActivityLogger $activity) {}
+
     /**
      * @param  array<string, mixed>  $data  validated BranchRequest data
      */
@@ -18,6 +22,8 @@ class CreateBranch
     {
         $branch = new Branch($data);
         $branch->forceFill(['slug' => UniqueSlug::for(Branch::class, $data['name'], 'sucursal')])->save();
+
+        $this->activity->log(ActivityAction::BranchCreated, $branch, $this->activity->snapshot($branch, [...$branch->getFillable(), 'slug']));
 
         return $branch;
     }

@@ -2,7 +2,9 @@
 
 namespace App\Actions\Users;
 
+use App\Enums\ActivityAction;
 use App\Models\User;
+use App\Services\Audit\ActivityLogger;
 use App\Services\Auth\TrustedDevices;
 use App\Services\Users\AdminGuard;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +20,7 @@ class DeactivateUser
     public function __construct(
         private TrustedDevices $trustedDevices,
         private AdminGuard $adminGuard,
+        private ActivityLogger $activity,
     ) {}
 
     public function handle(User $user): void
@@ -33,6 +36,8 @@ class DeactivateUser
             DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
 
             $this->trustedDevices->revokeAll($user);
+
+            $this->activity->log(ActivityAction::UserDeactivated, $user);
         });
     }
 }

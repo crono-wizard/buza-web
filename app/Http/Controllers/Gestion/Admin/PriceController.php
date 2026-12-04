@@ -7,8 +7,10 @@ use App\Enums\ToppingMode;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\BasePricesRequest;
 use App\Models\Branch;
+use App\Models\BranchProductPrice;
 use App\Models\BranchSizePrice;
 use App\Models\BranchToppingCategoryPrice;
+use App\Models\Product;
 use App\Models\Size;
 use App\Models\ToppingCategory;
 use Illuminate\Database\Eloquent\Collection;
@@ -17,7 +19,8 @@ use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\View\View;
 
 /**
- * Base price matrix (PRE-01) and base extra prices (PRE-02), with the number of
+ * Base price matrix (PRE-01, "Se vende" per size × mode P-42), base extra
+ * prices (PRE-02) and base prices of fixed-price products (PRE-07), with the number of
  * branch overrides of each price and "Aplicar precio base a todas" (PRE-05).
  */
 class PriceController extends Controller
@@ -27,6 +30,9 @@ class PriceController extends Controller
         $sizes = Size::ordered()->with('prices')->get();
         $categories = ToppingCategory::ordered()->get();
         $sizeOverrides = BranchSizePrice::selectRaw('size_price_id, count(*) as total')->groupBy('size_price_id')->pluck('total', 'size_price_id');
+        $products = Product::fixedPrice()->with('category')->get()
+            ->sortBy(fn (Product $product) => [$product->category->sort_order, $product->category->name, $product->sort_order, $product->name])->values();
+        $productOverrides = BranchProductPrice::selectRaw('product_id, count(*) as total')->groupBy('product_id')->pluck('total', 'product_id');
         $extraOverrides = BranchToppingCategoryPrice::selectRaw('topping_category_id, count(*) as total')->groupBy('topping_category_id')->pluck('total', 'topping_category_id');
 
         return view('gestion.admin.prices.edit', [
@@ -35,7 +41,18 @@ class PriceController extends Controller
             'branches' => Branch::ordered()->get(),
             'sizeOverrides' => $sizeOverrides,
             'extraOverrides' => $extraOverrides,
-            'applyRows' => $this->applyRows($sizes, $categories, $sizeOverrides, $extraOverrides),
+            'products' => $products,
+            'productOverrides' => $productOverrides,
+            'applyRows' => [
+                ...$this->applyRows($sizes, $categories, $sizeOverrides, $extraOverrides),
+                ...$products->filter(fn (Product $product) => ($productOverrides[$product->id] ?? 0) > 0)->map(fn (Product $product) => [
+                    'label' => "{$product->category->name} · {$product->name}",
+                    'field' => 'product_id',
+                    'id' => $product->id,
+                    'count' => (int) $productOverrides[$product->id],
+                    'disabled' => $product->price === null,
+                ])->values()->all(),
+            ],
         ]);
     }
 
@@ -73,7 +90,7 @@ class PriceController extends Controller
 
     public function update(BasePricesRequest $request, UpdateBasePrices $updateBasePrices): RedirectResponse
     {
-        $updateBasePrices->handle($request->sizePrices(), $request->categories());
+        $updateBasePrices->handle($request->sizePrices(), $request->categories(), $request->productPrices(), $request->newSizePrices());
 
         return redirect()->route('admin.prices.edit')->with('status', 'Se guardaron los precios base.');
     }

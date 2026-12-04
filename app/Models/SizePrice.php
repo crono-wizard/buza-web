@@ -30,6 +30,12 @@ class SizePrice extends Model
         return Money::of($this->price);
     }
 
+    /** "Mediano · Mixto", for the activity log. */
+    public function label(): string
+    {
+        return "{$this->size->name} · {$this->topping_mode->label()}";
+    }
+
     /**
      * @return BelongsTo<Size, $this>
      */
