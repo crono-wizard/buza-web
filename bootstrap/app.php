@@ -16,6 +16,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Foundation\Http\Middleware\PreventRequestsDuringMaintenance;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -64,6 +65,13 @@ return Application::configure(basePath: dirname(__DIR__))
             RequireTwoFactorForAdmins::class,
             ResolveBranchContext::class,
         ]);
+
+        // These run before route model binding: {sale} and {cashSession} are read
+        // through BranchScope, which needs the active branch (fails closed without it).
+        foreach ([EnsureUserIsActive::class, EnforceIdleTimeout::class, EnsurePasswordChanged::class,
+            RequireTwoFactorForAdmins::class, ResolveBranchContext::class] as $sessionMiddleware) {
+            $middleware->prependToPriorityList(SubstituteBindings::class, $sessionMiddleware);
+        }
 
         $middleware->alias([
             'branch.active' => EnsureActiveBranch::class,
