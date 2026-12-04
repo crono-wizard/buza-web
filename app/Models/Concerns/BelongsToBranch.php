@@ -5,6 +5,7 @@ namespace App\Models\Concerns;
 use App\Models\Branch;
 use App\Models\Scopes\BranchScope;
 use App\Services\Branches\BranchContext;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use LogicException;
 
@@ -32,6 +33,17 @@ trait BelongsToBranch
 
             $model->branch_id = $branchId;
         });
+    }
+
+    /**
+     * Explicit cross-branch read for the administration (admin in
+     * Administración mode, reports): never used for operation screens.
+     *
+     * @return Builder<static>
+     */
+    public static function acrossBranches(): Builder
+    {
+        return static::withoutGlobalScope(BranchScope::class);
     }
 
     /**

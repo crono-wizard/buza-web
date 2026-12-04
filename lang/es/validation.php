@@ -6,6 +6,7 @@
 
 return [
 
+    'after_or_equal' => 'El campo :attribute debe ser igual o posterior a :date.',
     'array' => 'El campo :attribute no es válido.',
     'between' => [
         'numeric' => 'El campo :attribute debe estar entre :min y :max.',
@@ -33,7 +34,9 @@ return [
     'regex' => 'El formato del campo :attribute no es válido.',
     'required' => 'El campo :attribute es obligatorio.',
     'string' => 'El campo :attribute debe ser texto.',
+    'present' => 'El campo :attribute debe enviarse.',
     'unique' => 'El valor del campo :attribute ya está en uso.',
+    'uuid' => 'El campo :attribute no es válido.',
     'url' => 'El campo :attribute debe ser una URL válida.',
 
     'custom' => [

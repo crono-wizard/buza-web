@@ -5,7 +5,7 @@
 @endphp
 
 <header class="border-b border-slate-200 bg-white">
-    <div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3 sm:px-6">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3 sm:px-6">
         <a href="{{ route('gestion.home') }}" class="text-xl font-bold tracking-wide text-buza-blue">BUZA Gestión</a>
 
         <div class="flex flex-wrap items-center gap-2 text-sm">
@@ -18,16 +18,25 @@
         <p class="ml-auto text-sm text-slate-600">{{ $user->name }} · {{ $user->role->label() }}</p>
     </div>
 
-    <nav class="mx-auto flex max-w-5xl flex-wrap items-center gap-2 px-4 pb-3 sm:px-6" aria-label="Principal">
-        <a href="{{ route('gestion.home') }}" class="{{ request()->routeIs('gestion.home') ? $current : $idle }}">Inicio</a>
+    <nav class="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-4 pb-3 sm:px-6" aria-label="Principal">
+        <a href="{{ route('gestion.home') }}" class="{{ request()->routeIs('gestion.home') ? $current : $idle }}">{{ $branch ? 'Vender' : 'Panel' }}</a>
+
+        @if ($branch)
+            <a href="{{ route('pos.cash.current') }}" class="{{ request()->routeIs('pos.cash.current') ? $current : $idle }}">Caja</a>
+            <a href="{{ route('pos.sales.index') }}" class="{{ request()->routeIs('pos.sales.*') ? $current : $idle }}">Ventas</a>
+            <a href="{{ route('pos.cash.history') }}" class="{{ request()->routeIs('pos.cash.history', 'pos.cash.show') ? $current : $idle }}">Cortes</a>
+        @endif
 
         @if ($user->isAdmin() && $mode === \App\Enums\AppMode::Admin)
+            <a href="{{ route('admin.cash-sessions.index') }}" class="{{ request()->routeIs('admin.cash-sessions.*') ? $current : $idle }}">Cajas</a>
+            <a href="{{ route('admin.sales.index') }}" class="{{ request()->routeIs('admin.sales.*') ? $current : $idle }}">Ventas</a>
             <a href="{{ route('admin.branches.index') }}" class="{{ request()->routeIs('admin.branches.*') ? $current : $idle }}">Sucursales</a>
             <a href="{{ route('admin.users.index') }}" class="{{ request()->routeIs('admin.users.*') ? $current : $idle }}">Usuarios</a>
             <a href="{{ route('admin.products.index') }}" class="{{ request()->routeIs('admin.products.*') ? $current : $idle }}">Productos</a>
             <a href="{{ route('admin.sizes.index') }}" class="{{ request()->routeIs('admin.sizes.*') ? $current : $idle }}">Tamaños</a>
             <a href="{{ route('admin.toppings.index') }}" class="{{ request()->routeIs('admin.toppings.*') ? $current : $idle }}">Toppings</a>
             <a href="{{ route('admin.prices.edit') }}" class="{{ request()->routeIs('admin.prices.*', 'admin.branch-prices.*') ? $current : $idle }}">Precios</a>
+            <a href="{{ route('admin.settings.pos.edit') }}" class="{{ request()->routeIs('admin.settings.*') ? $current : $idle }}">Ajustes</a>
             <a href="{{ route('branch.select') }}" class="{{ $idle }} border border-slate-300">Modo Venta</a>
         @elseif ($user->isAdmin())
             <form method="POST" action="{{ route('mode.admin') }}">

@@ -5,6 +5,9 @@ namespace App\Providers;
 use App\Listeners\RecordAuthenticationEvents;
 use App\Models\User;
 use App\Services\Branches\BranchContext;
+use App\Services\CashSessions\CashSessionScope;
+use App\Services\CashSessions\PerBranchDailyScope;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
@@ -21,6 +24,9 @@ class AppServiceProvider extends ServiceProvider
     {
         // Active branch and mode of the request (docs/arquitectura.md §5).
         $this->app->scoped(BranchContext::class);
+
+        // CAJ-07: the cash session rule lives here (arquitectura §7.3).
+        $this->app->bind(CashSessionScope::class, PerBranchDailyScope::class);
     }
 
     /**
@@ -36,6 +42,10 @@ class AppServiceProvider extends ServiceProvider
 
         // Visible URLs in Spanish: /admin/usuarios/crear, /admin/usuarios/{user}/editar.
         Route::resourceVerbs(['create' => 'crear', 'edit' => 'editar']);
+        Route::patterns(['sale' => '[0-9]+', 'cashSession' => '[0-9]+', 'anySale' => '[0-9]+', 'anyCashSession' => '[0-9]+']);
+
+        // @money($sale->total): "$1,085.00" (escaped).
+        Blade::directive('money', fn (string $expression) => "<?php echo e(\\App\\Services\\Pricing\\Money::display({$expression})); ?>");
 
         // AUT-03: two-factor is mandatory for admins, optional for staff.
         Gate::define('disable-own-two-factor', fn (User $user) => ! $user->isAdmin());
