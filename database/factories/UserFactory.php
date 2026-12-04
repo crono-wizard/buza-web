@@ -52,10 +52,18 @@ class UserFactory extends Factory
         });
     }
 
-    /** Assigns exactly these branches (replaces the default one). */
+    /**
+     * Assigns exactly these branches instead of the default one. They are
+     * attached as factory children, which run before afterCreating, so the
+     * default branch of configure() is never created.
+     */
     public function forBranches(Branch ...$branches): static
     {
-        return $this->afterCreating(fn (User $user) => $user->branches()->sync(collect($branches)->pluck('id')));
+        if ($branches === []) {
+            return $this->withoutBranch();
+        }
+
+        return $this->hasAttached(collect($branches), relationship: 'branches');
     }
 
     /** A staff user with no branch at all (rejected at login, AUT-04). */
