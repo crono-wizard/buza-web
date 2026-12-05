@@ -106,7 +106,8 @@ describe('pricing (POS-03, POS-07)', function () {
         'too many included (HU-05 CA2)' => [fn ($pos) => posLine($pos, 'healthy', [$pos->healthy, $pos->both, Topping::factory()->inCategories('healthy')->create()]), 'included', 'hasta 2'],
         'topping of another category' => [fn ($pos) => posLine($pos, 'sweet', [$pos->healthy]), 'included', 'no está disponible'],
         'repeated included' => [fn ($pos) => posLine($pos, 'sweet', [$pos->sweet, $pos->sweet]), 'included', 'repetido'],
-        'extra of another category' => [fn ($pos) => posLine($pos, 'sweet', [], [[$pos->healthy, 'healthy']]), 'extras', 'no admite'],
+        'extra in none (P-46)' => [fn ($pos) => posLine($pos, 'none', [], [[$pos->sweet, 'sweet']]), 'topping_mode', 'Sin toppings'],
+        'extra of an unknown category' => [fn ($pos) => posLine($pos, 'mixed', [], [[$pos->sweet, 'salty']]), 'extras', 'no admite'],
         'extra topping not in its category (HU-05 CA4)' => [fn ($pos) => posLine($pos, 'mixed', [], [[$pos->healthy, 'sweet']]), 'extras', 'necesita un topping'],
         'toppings in none' => [fn ($pos) => posLine($pos, 'none', [$pos->sweet]), 'topping_mode', 'Sin toppings'],
         'inactive topping' => [fn ($pos) => posLine($pos, 'sweet', [Topping::factory()->inactive()->inCategories('sweet')->create()]), 'included', 'no está disponible'],
@@ -114,6 +115,18 @@ describe('pricing (POS-03, POS-07)', function () {
         'inactive size' => [fn ($pos) => [...posLine($pos), 'size_id' => Size::factory()->inactive()->create()->id], 'size_id', 'ya no está disponible'],
         'unknown mode' => [fn ($pos) => [...posLine($pos), 'topping_mode' => 'triple'], 'topping_mode', 'no es válida'],
     ]);
+
+    it('charges extras of the other category in Endulzados and Sanísimos (P-46)', function () {
+        $pos = $this->pos;
+        $sale = sell($pos, [posLine($pos, 'sweet', [$pos->sweet], [[$pos->healthy, 'healthy']]), posLine($pos, 'healthy', [], [[$pos->sweet, 'sweet']])]);
+
+        expect($sale->items->map->only(['unit_price', 'extras_total', 'subtotal'])->all())->toBe([
+            ['unit_price' => '105.00', 'extras_total' => '15.00', 'subtotal' => '120.00'],
+            ['unit_price' => '115.00', 'extras_total' => '10.00', 'subtotal' => '125.00'],
+        ])
+            ->and(SaleItemTopping::where('kind', 'extra')->orderBy('id')->get()->map(fn ($t) => [$t->topping_name, $t->category->code, $t->unit_price])->all())
+            ->toBe([['Granola', 'healthy', '15.00'], [$pos->sweet->name, 'sweet', '10.00']]);
+    });
 
     it('allows at most 10 extras per category', function () {
         $pos = $this->pos;

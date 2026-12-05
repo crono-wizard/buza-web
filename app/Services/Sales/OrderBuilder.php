@@ -157,7 +157,7 @@ class OrderBuilder
             $topping = $toppings->get($extra['topping_id'] ?? null);
             $code = $extra['category'] ?? null;
 
-            if (! in_array($code, $allowed, true)) {
+            if (! in_array($code, $mode->extraCategoryCodes(), true)) {
                 return ['extras', 'Esta modalidad no admite extras de esa categoría.'];
             }
 

@@ -6,7 +6,8 @@ use App\Models\ToppingCategory;
 
 /**
  * Topping mode of an ice cream (docs/modelo-datos.md §3.2). "Mixto" allows
- * toppings of both categories; "none" has no toppings nor extras.
+ * included toppings of both categories; "none" has no toppings nor extras.
+ * Extras of both categories go with every mode that has toppings (P-46).
  */
 enum ToppingMode: string
 {
@@ -26,7 +27,7 @@ enum ToppingMode: string
     }
 
     /**
-     * Codes of the topping categories this mode can choose from (and charge extras of).
+     * Codes of the topping categories this mode chooses its included toppings from.
      *
      * @return list<string>
      */
@@ -38,6 +39,17 @@ enum ToppingMode: string
             self::Healthy => [ToppingCategory::HEALTHY],
             self::Mixed => [ToppingCategory::SWEET, ToppingCategory::HEALTHY],
         };
+    }
+
+    /**
+     * Codes of the topping categories this mode can charge extras of (P-46):
+     * both with toppings, none for "Sin toppings".
+     *
+     * @return list<string>
+     */
+    public function extraCategoryCodes(): array
+    {
+        return $this->allowsToppings() ? [ToppingCategory::SWEET, ToppingCategory::HEALTHY] : [];
     }
 
     public function allowsToppings(): bool

@@ -61,6 +61,7 @@
                             <button type="button" class="{{ $chip }}" x-bind:class="modeClass" x-on:click="selectMode" x-text="modeOption.label"></button>
                         </template>
                     </div>
+                    <p class="mt-3 rounded-lg bg-amber-50 px-4 py-2 text-base text-amber-900" role="status" x-show="hasModeNotice" x-text="modeNotice" x-cloak></p>
                 </div>
 
                 <div class="{{ $panel }}" x-show="allowsToppings" x-cloak>
@@ -74,10 +75,17 @@
                         </template>
                     </div>
 
+                    {{-- Extras por categoría, plegados por defecto (P-46); el encabezado dice cuántos lleva y su importe. --}}
                     <template x-for="category in extraCategories" :key="category.code">
-                        <div class="mt-4">
-                            <h2 class="{{ $heading }}" x-text="category.title"></h2>
-                            <div class="mt-2 flex flex-wrap gap-2">
+                        <div class="mt-4 rounded-xl border border-slate-200">
+                            <button type="button" class="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl px-4 text-left text-base font-semibold text-slate-800 hover:bg-slate-50"
+                                x-on:click="toggleExtras" x-bind:aria-expanded="extrasExpanded" x-bind:aria-controls="extrasPanelId">
+                                <span x-text="extraHeader"></span>
+                                <svg class="size-5 shrink-0 text-slate-500 transition-transform" x-bind:class="extrasChevronClass" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                    <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.17l3.71-3.94a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z" clip-rule="evenodd"/>
+                                </svg>
+                            </button>
+                            <div class="flex flex-wrap gap-2 px-4 pb-4" x-bind:id="extrasPanelId" x-show="extrasOpen" x-cloak>
                                 <template x-for="topping in category.toppings" :key="topping.id">
                                     <button type="button" class="{{ $chip }} border-dashed border-slate-400 bg-white text-slate-800 hover:bg-slate-50"
                                         x-on:click="addExtra" x-text="topping.name"></button>
