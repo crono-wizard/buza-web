@@ -93,6 +93,10 @@ export default () => ({
     mode: 'none',
     included: [],
     extras: [],
+    /** Categorías de extras desplegadas; plegadas por defecto y al iniciar una orden nueva. */
+    openExtras: [],
+    /** Aviso breve al cambiar de modalidad (p. ej. extras quitados). */
+    modeNotice: '',
     note: '',
 
     lines: [],
@@ -246,6 +250,7 @@ export default () => ({
         this.included = [];
         this.extras = [];
         this.note = '';
+        this.modeNotice = '';
     },
 
     get size() {
@@ -278,13 +283,13 @@ export default () => ({
         return this.toppings.filter((topping) => topping.categories.some((code) => codes.includes(code)));
     },
 
+    /** P-46: las dos categorías de extras en toda modalidad con toppings; "Sin toppings" no lleva extras. */
     get extraCategories() {
-        const codes = this.modeData?.categories ?? [];
+        const codes = this.modeData?.extras ?? [];
         return this.categories
             .filter((category) => codes.includes(category.code))
             .map((category) => ({
                 ...category,
-                title: `Extra ${category.name} (+${formatCents(parseCents(category.extraPrice))})`,
                 toppings: this.toppings.filter((topping) => topping.categories.includes(category.code)),
             }));
     },
@@ -334,12 +339,24 @@ export default () => ({
         return price ? formatCents(parseCents(price.price)) : '';
     },
 
+    /**
+     * Los incluidos dependen de la modalidad y se limpian; los extras se
+     * conservan si la nueva modalidad los admite y, si no, se quitan con aviso.
+     */
     selectMode() {
-        if (this.modeOption.value !== this.mode) {
-            this.mode = this.modeOption.value;
-            this.included = [];
-            this.extras = [];
+        if (this.modeOption.value === this.mode) {
+            return;
         }
+        this.mode = this.modeOption.value;
+        this.included = [];
+        const allowed = this.modeData?.extras ?? [];
+        const kept = this.extras.filter((extra) => allowed.includes(extra.category));
+        this.modeNotice = kept.length < this.extras.length ? `Se quitaron los extras: ${this.modeData.label} no lleva extras` : '';
+        this.extras = kept;
+    },
+
+    get hasModeNotice() {
+        return this.modeNotice !== '';
     },
 
     modeClass() {
@@ -372,6 +389,38 @@ export default () => ({
 
     removeExtra() {
         this.extras = this.extras.filter((extra, index) => index !== this.extra.index);
+    },
+
+    // ----- Secciones de extras plegables (dentro del x-for de extraCategories) -----
+
+    /** "Extra Endulzados · 2 · +$20.00", o el precio unitario si aún no lleva. */
+    extraHeader() {
+        const code = this.category.code;
+        const unit = this.extraPriceCents(code);
+        const count = this.extras.filter((extra) => extra.category === code).length;
+        const title = `Extra ${this.category.name.toLowerCase()}`;
+        return count === 0 ? `${title} · +${formatCents(unit)} c/u` : `${title} · ${count} · +${formatCents(unit * count)}`;
+    },
+
+    toggleExtras() {
+        const code = this.category.code;
+        this.openExtras = this.openExtras.includes(code) ? this.openExtras.filter((other) => other !== code) : [...this.openExtras, code];
+    },
+
+    extrasOpen() {
+        return this.openExtras.includes(this.category.code);
+    },
+
+    extrasExpanded() {
+        return this.extrasOpen() ? 'true' : 'false';
+    },
+
+    extrasPanelId() {
+        return `extras-${this.category.code}`;
+    },
+
+    extrasChevronClass() {
+        return this.extrasOpen() ? 'rotate-180' : '';
     },
 
     addLine() {
@@ -443,6 +492,7 @@ export default () => ({
         this.cashReceived = '';
         this.mixedCash = '';
         this.errors = [];
+        this.openExtras = [];
         this.resetDraft();
     },
 

@@ -7,6 +7,18 @@
 
     @include('gestion.admin._filters', ['action' => route('gestion.home'), 'includeLegacy' => $includeLegacy])
 
+    {{-- Atajos de rango (enlaces, sin JS) --}}
+    <nav class="mt-3 flex gap-2" aria-label="Atajos de rango">
+        @foreach ($shortcuts as $shortcut)
+            <a href="{{ $shortcut['url'] }}" @if ($shortcut['active']) aria-current="true" @endif
+                @class([
+                    'inline-flex min-h-11 items-center rounded-lg border px-5 text-base font-medium',
+                    'border-buza-blue bg-buza-blue text-white' => $shortcut['active'],
+                    'border-slate-300 bg-white text-slate-700 hover:bg-slate-50' => ! $shortcut['active'],
+                ])>{{ $shortcut['label'] }}</a>
+        @endforeach
+    </nav>
+
     {{-- REP-02 --}}
     <dl class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         @foreach ([

@@ -64,6 +64,7 @@ class PosCatalog
                 'value' => $mode->value,
                 'label' => $mode->label(),
                 'categories' => $mode->categoryCodes(),
+                'extras' => $mode->extraCategoryCodes(),
             ])->values(),
             'categories' => ToppingCategory::ordered()->get()->map(fn (ToppingCategory $category) => [
                 'code' => $category->code,
