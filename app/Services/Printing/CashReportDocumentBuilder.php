@@ -33,6 +33,10 @@ class CashReportDocumentBuilder
         foreach (['sales_count' => 'Ventas', 'items_count' => 'Helados', 'voided_count' => 'Anuladas'] as $key => $label) {
             $blocks[] = B::row($label, (string) $totals->count($key));
         }
+        // P-47: standalone toppings apart (not ice creams nor products); older cortes have no key.
+        if (($totals->summary['standalone']['count'] ?? 0) > 0) {
+            $blocks[] = B::row("Toppings sueltos x{$totals->summary['standalone']['count']}", Money::display($totals->summary['standalone']['total']));
+        }
         foreach (['gross_total' => 'Bruto', 'discount_total' => 'Descuentos', 'net_total' => 'Neto', 'extras_total' => 'Extras', 'cash_total' => 'Efectivo', 'card_total' => 'Tarjeta'] as $key => $label) {
             $blocks[] = B::row($label, $totals->money($key)->format(), $key === 'net_total');
         }
@@ -64,7 +68,7 @@ class CashReportDocumentBuilder
         foreach (['categories' => 'Por categoría', 'products' => 'Productos', 'sizes' => 'Tamaños', 'modes' => 'Modalidades'] as $key => $title) {
             $blocks = [...$blocks, ...$this->section($title, $summary[$key] ?? [], fn (array $row) => B::row("{$row['name']} x{$row['count']}", Money::display($row['total'])))];
         }
-        $blocks = [...$blocks, ...$this->section('Toppings', $summary['toppings'] ?? [], fn (array $row) => B::row($row['name'], "{$row['included']} incl. / {$row['extra']} extra"))];
+        $blocks = [...$blocks, ...$this->section('Toppings', $summary['toppings'] ?? [], fn (array $row) => B::row($row['name'], "{$row['included']} incl. / {$row['extra']} extra".(($row['standalone'] ?? 0) > 0 ? " / {$row['standalone']} suelto" : '')))];
         $blocks = [...$blocks, ...$this->section('Descuentos', $summary['discounts'] ?? [], fn (array $row) => B::row("{$row['reason']} x{$row['count']}", Money::display($row['total'])))];
         $blocks = [...$blocks, ...$this->section('Movimientos', $summary['movements'] ?? [], fn (array $row) => B::row("{$row['type']}: {$row['reason']}", Money::display($row['amount'])))];
         $blocks = [...$blocks, ...$this->section('Anuladas', $summary['voided'] ?? [], fn (array $row) => B::row($row['folio'].($row['after_close'] ? ' (desp. cierre)' : ''), Money::display($row['total'])))];

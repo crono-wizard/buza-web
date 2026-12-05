@@ -3,11 +3,14 @@
 namespace App\Http\Requests\Admin;
 
 use App\Models\ProductCategory;
+use App\Models\SaleItem;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
  * CAT-07: product category (create and edit). Access: route group role:admin.
+ * "Toppings sueltos" is reserved for the standalone topping lines (P-47).
  */
 class CategoryRequest extends FormRequest
 {
@@ -27,7 +30,15 @@ class CategoryRequest extends FormRequest
         $category = $this->route('category');
 
         return [
-            'name' => ['required', 'string', 'max:60', Rule::unique('product_categories', 'name')->ignore($category instanceof ProductCategory ? $category->id : null)],
+            'name' => [
+                'required', 'string', 'max:60',
+                Rule::unique('product_categories', 'name')->ignore($category instanceof ProductCategory ? $category->id : null),
+                function (string $attribute, mixed $value, Closure $fail) {
+                    if (is_string($value) && SaleItem::isReservedCategoryName($value)) {
+                        $fail('"'.SaleItem::STANDALONE_CATEGORY_NAME.'" está reservado para los toppings vendidos sueltos.');
+                    }
+                },
+            ],
             'sort_order' => ['required', 'integer', 'between:0,65535'],
             'is_active' => ['boolean'],
         ];

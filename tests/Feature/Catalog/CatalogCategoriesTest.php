@@ -61,6 +61,23 @@ describe('categories (CAT-07)', function () {
         $this->post(gestion('/admin/categorias'), ['name' => 'Cafetería', 'sort_order' => '1'])->assertSessionHasErrors('name');
     });
 
+    it('reserves "Toppings sueltos" for the standalone toppings, on create and rename (P-47)', function (string $name) {
+        $message = '"Toppings sueltos" está reservado para los toppings vendidos sueltos.';
+        $bakery = productCategory('Panadería');
+
+        $this->post(gestion('/admin/categorias'), ['name' => $name, 'sort_order' => '4', 'is_active' => '1'])
+            ->assertSessionHasErrors(['name' => $message]);
+        $this->put(gestion("/admin/categorias/{$bakery->id}"), ['name' => $name, 'sort_order' => '2', 'is_active' => '1'])
+            ->assertSessionHasErrors(['name' => $message]);
+
+        expect(ProductCategory::count())->toBe(3)->and($bakery->fresh()->name)->toBe('Panadería');
+    })->with(['Toppings sueltos', 'TOPPINGS SUELTOS', 'tóppings  Sueltos', ' Toppings Sueltós ']);
+
+    it('still allows names that only look alike', function () {
+        $this->post(gestion('/admin/categorias'), ['name' => 'Toppings', 'sort_order' => '4', 'is_active' => '1'])->assertSessionHasNoErrors();
+        $this->post(gestion('/admin/categorias'), ['name' => 'Toppings sueltos extra', 'sort_order' => '5', 'is_active' => '1'])->assertSessionHasNoErrors();
+    });
+
     it('is only for admins', function () {
         $branch = Branch::factory()->create();
         $staff = User::factory()->forBranches($branch)->create();

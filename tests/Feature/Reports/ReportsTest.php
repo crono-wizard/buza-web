@@ -62,12 +62,12 @@ describe('products and toppings (REP-03)', function () {
         $report = app(ProductMixReport::class)->build($this->today, $this->today);
 
         expect(reportRows($report['toppings']))->toBe([
-            ['name' => 'Granola', 'included' => 2, 'extra' => 1, 'total' => 3, 'extras_total' => '15.00'],
-            ['name' => 'Nuez', 'included' => 2, 'extra' => 1, 'total' => 3, 'extras_total' => '10.00'],
-            ['name' => 'Fresa', 'included' => 2, 'extra' => 0, 'total' => 2, 'extras_total' => '0.00'],
+            ['name' => 'Granola', 'included' => 2, 'extra' => 1, 'standalone' => 0, 'total' => 3, 'extras_total' => '15.00', 'standalone_total' => '0.00'],
+            ['name' => 'Nuez', 'included' => 2, 'extra' => 1, 'standalone' => 0, 'total' => 3, 'extras_total' => '10.00', 'standalone_total' => '0.00'],
+            ['name' => 'Fresa', 'included' => 2, 'extra' => 0, 'standalone' => 0, 'total' => 2, 'extras_total' => '0.00', 'standalone_total' => '0.00'],
         ])->and(reportRows($report['categories']))->toBe([
-            ['name' => 'Endulzados', 'included' => 3, 'extra' => 1, 'total' => 4, 'extras_total' => '10.00'],
-            ['name' => 'Sanísimos', 'included' => 3, 'extra' => 1, 'total' => 4, 'extras_total' => '15.00'],
+            ['name' => 'Endulzados', 'included' => 3, 'extra' => 1, 'standalone' => 0, 'total' => 4, 'extras_total' => '10.00', 'standalone_total' => '0.00'],
+            ['name' => 'Sanísimos', 'included' => 3, 'extra' => 1, 'standalone' => 0, 'total' => 4, 'extras_total' => '15.00', 'standalone_total' => '0.00'],
         ]);
     });
 

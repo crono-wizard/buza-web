@@ -1,7 +1,7 @@
 <?php
 
 use App\Data\CashReport;
-use App\Enums\CategoryKind;
+use App\Enums\SaleLineKind;
 use App\Events\SaleCompleted;
 use App\Models\Branch;
 use App\Models\BranchProductPrice;
@@ -44,7 +44,7 @@ describe('selling a fixed-price product', function () {
         $item = $sale->items()->sole();
 
         expect($sale->subtotal)->toBe('70.00')->and($sale->total)->toBe('70.00')->and($sale->items_count)->toBe(0)
-            ->and($item->kind)->toBe(CategoryKind::Fixed)
+            ->and($item->kind)->toBe(SaleLineKind::Fixed)
             ->and($item->category_name)->toBe('Panadería')->and($item->category_id)->toBe(productCategory('Panadería')->id)
             ->and($item->product_id)->toBe($this->brownie->id)->and($item->product_name)->toBe('Brownie')
             ->and($item->size_id)->toBeNull()->and($item->topping_mode)->toBeNull()
@@ -54,7 +54,7 @@ describe('selling a fixed-price product', function () {
     it('marks ice cream lines as Helados', function () {
         $item = sell($this->pos, [posLine($this->pos)])->items()->sole();
 
-        expect($item->kind)->toBe(CategoryKind::IceCream)->and($item->category_name)->toBe('Helados');
+        expect($item->kind)->toBe(SaleLineKind::IceCream)->and($item->category_name)->toBe('Helados');
     });
 
     it('is not sellable without price in the branch', function () {
@@ -159,9 +159,11 @@ describe('POS screen and HTTP (POS-12)', function () {
         $data = app(PosCatalog::class)->forBranch($this->pos->branch);
         $tabs = collect($data['tabs']);
 
-        expect($tabs->pluck('name')->all())->toBe(['Helados', 'Panadería', 'Cafetería'])
+        // P-47: the Toppings tab goes right after Helados.
+        expect($tabs->pluck('name')->all())->toBe(['Helados', 'Toppings', 'Panadería', 'Cafetería'])
             ->and($tabs[0]['kind'])->toBe('ice_cream')
-            ->and($tabs[1]['products'])->toBe([
+            ->and($tabs[1]['kind'])->toBe('toppings')
+            ->and($tabs[2]['products'])->toBe([
                 ['id' => $this->brownie->id, 'name' => 'Brownie', 'price' => '38.00'],
                 ['id' => $cookie->id, 'name' => 'Galleta', 'price' => null],
             ])
@@ -174,7 +176,7 @@ describe('POS screen and HTTP (POS-12)', function () {
 
         $data = app(PosCatalog::class)->forBranch($this->pos->branch);
 
-        expect(collect($data['tabs'])->pluck('name')->all())->toBe(['Helados', 'Panadería'])
+        expect(collect($data['tabs'])->pluck('name')->all())->toBe(['Helados', 'Toppings', 'Panadería'])
             ->and(collect($data['sizes'])->pluck('name')->all())->toBe(['Grande']);
     });
 

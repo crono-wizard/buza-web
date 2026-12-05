@@ -2,7 +2,7 @@
 
 namespace App\Services\Reports;
 
-use App\Enums\CategoryKind;
+use App\Enums\SaleLineKind;
 use App\Enums\ToppingKind;
 use App\Enums\ToppingMode;
 use App\Models\SaleItem;
@@ -12,11 +12,13 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * REP-03: what sells. Pieces per product category and per product (P-42:
- * ice creams and fixed-price pieces, share of all pieces), ice creams by size
- * and topping mode (share of the ice creams), net of the lines, top toppings
- * and the breakdown per topping category (times included, times extra, extras
- * revenue). Completed sales
+ * REP-03: what sells. Pieces per product category (P-42: ice creams,
+ * fixed-price pieces and, as "Toppings sueltos", standalone toppings, share of
+ * all pieces), per product (ice creams and fixed-price pieces only, share of
+ * those), ice creams by size and topping mode (share of the ice creams), net
+ * of the lines, top toppings and the breakdown per topping category (times
+ * included, times extra, standalone pieces by the quantity of their line
+ * (P-47) and the revenue of extras and standalone). Completed sales
  * only; grouped by the names frozen in the sale, like the corte. Summed by the
  * database, so a year does not load into memory.
  */
@@ -29,13 +31,14 @@ class ProductMixReport
     {
         $saleIds = CompletedSales::query($from, $to, $branchId, $includeLegacy)->select('sales.id');
         $pieces = (int) SaleItem::whereIn('sale_id', $saleIds)->sum('quantity');
-        $items = (int) SaleItem::whereIn('sale_id', $saleIds)->where('kind', CategoryKind::IceCream)->sum('quantity');
+        $items = (int) SaleItem::whereIn('sale_id', $saleIds)->where('kind', SaleLineKind::IceCream)->sum('quantity');
+        $productPieces = (int) SaleItem::whereIn('sale_id', $saleIds)->where('kind', '<>', SaleLineKind::Topping)->sum('quantity');
 
         return [
             'items' => $items,
             'pieces' => $pieces,
             'product_categories' => $this->distribution($saleIds, 'category_name', $pieces),
-            'products' => $this->distribution($saleIds, 'product_name', $pieces, withCategory: true),
+            'products' => $this->distribution($saleIds, 'product_name', $productPieces, withCategory: true, exceptToppings: true),
             'sizes' => $this->distribution($saleIds, 'size_name', $items, iceCreamOnly: true),
             'modes' => array_map(
                 fn (array $row) => [...$row, 'name' => ToppingMode::from($row['name'])->label()],
@@ -51,12 +54,13 @@ class ProductMixReport
      *
      * @return list<array{name: string, category?: string, count: int, percent: int, total: Money}>
      */
-    private function distribution(Builder $saleIds, string $column, int $items, bool $iceCreamOnly = false, bool $withCategory = false): array
+    private function distribution(Builder $saleIds, string $column, int $items, bool $iceCreamOnly = false, bool $withCategory = false, bool $exceptToppings = false): array
     {
         $groups = $withCategory ? ['category_name', $column] : [$column];
 
         return SaleItem::whereIn('sale_id', $saleIds)
-            ->when($iceCreamOnly, fn ($query) => $query->where('kind', CategoryKind::IceCream))
+            ->when($iceCreamOnly, fn ($query) => $query->where('kind', SaleLineKind::IceCream))
+            ->when($exceptToppings, fn ($query) => $query->where('kind', '<>', SaleLineKind::Topping))
             ->selectRaw("{$column} AS name, SUM(quantity) AS count, SUM(total) AS total".($withCategory ? ', category_name AS category' : ''))
             ->groupBy($groups)
             ->orderByDesc('count')->orderBy('name')
@@ -73,7 +77,7 @@ class ProductMixReport
     /**
      * Per topping or per category: times included, times extra, extras revenue.
      *
-     * @return list<array{name: string, included: int, extra: int, total: int, extras_total: Money}>
+     * @return list<array{name: string, included: int, extra: int, standalone: int, total: int, extras_total: Money, standalone_total: Money}>
      */
     private function toppings(Builder $saleIds, string $nameColumn): array
     {
@@ -85,18 +89,22 @@ class ProductMixReport
                 "{$nameColumn} AS name,
                  SUM(CASE WHEN sale_item_toppings.kind = ? THEN 1 ELSE 0 END) AS included,
                  SUM(CASE WHEN sale_item_toppings.kind = ? THEN 1 ELSE 0 END) AS extra,
-                 COALESCE(SUM(CASE WHEN sale_item_toppings.kind = ? THEN sale_item_toppings.unit_price END), 0) AS extras_total",
-                [ToppingKind::Included->value, ToppingKind::Extra->value, ToppingKind::Extra->value],
+                 SUM(CASE WHEN sale_item_toppings.kind = ? THEN sale_items.quantity ELSE 0 END) AS standalone,
+                 COALESCE(SUM(CASE WHEN sale_item_toppings.kind = ? THEN sale_item_toppings.unit_price END), 0) AS extras_total,
+                 COALESCE(SUM(CASE WHEN sale_item_toppings.kind = ? THEN sale_item_toppings.unit_price * sale_items.quantity END), 0) AS standalone_total",
+                [ToppingKind::Included->value, ToppingKind::Extra->value, ToppingKind::Standalone->value, ToppingKind::Extra->value, ToppingKind::Standalone->value],
             )
             ->groupBy($nameColumn)
-            ->orderByRaw('COUNT(*) DESC')->orderBy('name')
+            ->orderByRaw('SUM(CASE WHEN sale_item_toppings.kind = ? THEN sale_items.quantity ELSE 1 END) DESC', [ToppingKind::Standalone->value])->orderBy('name')
             ->toBase()->get()
             ->map(fn ($row) => [
                 'name' => (string) $row->name,
                 'included' => (int) $row->included,
                 'extra' => (int) $row->extra,
-                'total' => (int) $row->included + (int) $row->extra,
+                'standalone' => (int) $row->standalone,
+                'total' => (int) $row->included + (int) $row->extra + (int) $row->standalone,
                 'extras_total' => Money::of($row->extras_total),
+                'standalone_total' => Money::of($row->standalone_total),
             ])->all();
     }
 }

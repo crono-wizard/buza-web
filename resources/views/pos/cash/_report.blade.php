@@ -39,6 +39,8 @@
             'Total neto' => \App\Services\Pricing\Money::display($totals->money('net_total')),
             'Ventas' => $totals->count('sales_count'),
             'Helados' => $totals->count('items_count'),
+            // P-47: counted apart, only when the corte has any (older cortes have no key).
+            ...(($totals->summary['standalone']['count'] ?? 0) > 0 ? ['Toppings sueltos' => $totals->summary['standalone']['count'].' · '.\App\Services\Pricing\Money::display($totals->summary['standalone']['total'])] : []),
             'Ticket promedio' => \App\Services\Pricing\Money::display($totals->averageTicket()),
             'Efectivo vendido' => \App\Services\Pricing\Money::display($totals->money('cash_total')),
             'Tarjeta' => \App\Services\Pricing\Money::display($totals->money('card_total')),
@@ -151,7 +153,12 @@
         @forelse ($summary['toppings'] ?? [] as $row)
             <div class="flex justify-between border-b border-slate-100 py-2 text-base">
                 <span>{{ $row['name'] }}</span>
-                <span>{{ $row['included'] }} incluidos · {{ $row['extra'] }} extras (@money($row['extras_total']))</span>
+                <span>
+                    {{ $row['included'] }} incluidos · {{ $row['extra'] }} extras (@money($row['extras_total']))
+                    @if (($row['standalone'] ?? 0) > 0)
+                        · {{ $row['standalone'] }} sueltos (@money($row['standalone_total']))
+                    @endif
+                </span>
             </div>
         @empty
             <p class="mt-2 text-sm text-slate-600">Sin toppings.</p>

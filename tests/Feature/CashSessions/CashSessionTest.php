@@ -165,7 +165,8 @@ describe('closing (CAJ-05, HU-13)', function () {
         $summary = $closed->fresh()->summary;
         expect(collect($summary['sizes'])->firstWhere('name', 'Grande'))->toBe(['name' => 'Grande', 'count' => 4, 'total' => '370.00'])
             ->and(collect($summary['modes'])->pluck('count', 'name')->all())->toBe(['Sin toppings' => 2, 'Endulzados' => 1, 'Sanísimos' => 1])
-            ->and(collect($summary['toppings'])->firstWhere('name', 'Nuez'))->toBe(['name' => 'Nuez', 'included' => 1, 'extra' => 1, 'extras_total' => '10.00'])
+            ->and(collect($summary['toppings'])->firstWhere('name', 'Nuez'))->toBe(['name' => 'Nuez', 'included' => 1, 'extra' => 1, 'standalone' => 0, 'extras_total' => '10.00', 'standalone_total' => '0.00'])
+            ->and($summary['standalone'])->toBe(['count' => 0, 'total' => '0.00'])
             ->and($summary['discounts'])->toBe([['type' => 'Porcentaje', 'reason' => 'Cumpleaños', 'count' => 1, 'total' => '20.00']])
             ->and($summary['movements'])->toHaveCount(2)
             ->and($summary['voided'][0])->toMatchArray(['folio' => $voided->folio, 'reason' => 'Error de captura', 'after_close' => false]);

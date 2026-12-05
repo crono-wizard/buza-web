@@ -36,6 +36,28 @@
                 <p class="mt-3 text-sm text-slate-600">Toca un producto para agregar una pieza; la cantidad se ajusta en la orden.</p>
             </div>
 
+            {{-- P-47: toppings sueltos al precio de extra de la categoría; secciones plegables como las de extras (P-46). --}}
+            <div class="{{ $panel }}" x-show="isToppingsTab" x-cloak>
+                <h2 class="{{ $heading }}">Toppings sueltos</h2>
+                <template x-for="section in standaloneSections" :key="section.code">
+                    <div class="mt-3 rounded-xl border border-slate-200">
+                        <button type="button" class="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl px-4 text-left text-base font-semibold text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-white"
+                            x-on:click="toggleStandalone" x-bind:disabled="standaloneDisabled" x-bind:aria-expanded="standaloneExpanded" x-bind:aria-controls="standalonePanelId">
+                            <span x-text="standaloneHeader"></span>
+                            <svg class="size-5 shrink-0 text-slate-500 transition-transform" x-bind:class="standaloneChevronClass" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.17l3.71-3.94a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z" clip-rule="evenodd"/>
+                            </svg>
+                        </button>
+                        <div class="flex flex-wrap gap-2 px-4 pb-4" x-bind:id="standalonePanelId" x-show="standaloneOpen" x-cloak>
+                            <template x-for="topping in section.toppings" :key="topping.id">
+                                <button type="button" class="{{ $chip }} border-slate-300 bg-white text-slate-800 hover:bg-slate-50" x-on:click="addStandalone" x-text="topping.name"></button>
+                            </template>
+                        </div>
+                    </div>
+                </template>
+                <p class="mt-3 text-sm text-slate-600">Toca un topping para agregar una pieza; la cantidad se ajusta en la orden.</p>
+            </div>
+
             <div class="space-y-4" x-show="isIceCreamTab">
                 <div class="{{ $panel }}">
                     <h2 class="{{ $heading }}">Producto</h2>
@@ -138,7 +160,7 @@
                                 <p class="text-sm text-slate-600" x-text="line.details"></p>
                             </div>
                             <div class="flex items-center gap-2">
-                                <div class="flex items-center gap-1" x-show="isFixedLine">
+                                <div class="flex items-center gap-1" x-show="isQuantityLine">
                                     <button type="button" x-on:click="decrementLine" x-bind:disabled="cannotDecrement"
                                         class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 text-lg text-slate-700 disabled:opacity-40">
                                         <span aria-hidden="true">−</span><span class="sr-only">Una pieza menos</span>
