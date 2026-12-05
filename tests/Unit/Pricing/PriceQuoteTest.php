@@ -49,8 +49,8 @@ it('only exposes the extra prices of the categories the mode allows', function (
     expect(array_keys(quote($mode, '90.00', 2)->extraPrices))->toBe($codes);
 })->with([
     [ToppingMode::None, []],
-    [ToppingMode::Sweet, ['sweet']],
-    [ToppingMode::Healthy, ['healthy']],
+    [ToppingMode::Sweet, ['sweet', 'healthy']],
+    [ToppingMode::Healthy, ['sweet', 'healthy']],
     [ToppingMode::Mixed, ['sweet', 'healthy']],
 ]);
 
@@ -77,10 +77,17 @@ it('refuses extras the mode does not allow', function (ToppingMode $mode, array 
     expect(fn () => quote($mode, '85.00', 2, $extras))->toThrow(InvalidArgumentException::class, 'no admite extras');
 })->with([
     'sin toppings' => [ToppingMode::None, ['sweet' => 1]],
-    'endulzados con sanísimo' => [ToppingMode::Sweet, ['healthy' => 1]],
-    'sanísimos con endulzado' => [ToppingMode::Healthy, ['sweet' => 1]],
+    'sin toppings, sanísimo' => [ToppingMode::None, ['healthy' => 1]],
     'categoría desconocida' => [ToppingMode::Mixed, ['salty' => 1]],
 ]);
+
+it('charges extras of both categories in every mode with toppings (P-46)', function (ToppingMode $mode) {
+    $quote = quote($mode, '85.00', 2, ['sweet' => 2, 'healthy' => 1]);
+
+    expect($quote->extras)->toBe(['sweet' => 2, 'healthy' => 1])
+        ->and($quote->extrasTotal->toDecimal())->toBe('35.00')
+        ->and($quote->subtotal->toDecimal())->toBe('120.00');
+})->with([ToppingMode::Sweet, ToppingMode::Healthy, ToppingMode::Mixed]);
 
 it('refuses negative or non-integer counts', function (mixed $count) {
     expect(fn () => quote(ToppingMode::Sweet, '85.00', 2, ['sweet' => $count]))->toThrow(InvalidArgumentException::class, 'no válida');

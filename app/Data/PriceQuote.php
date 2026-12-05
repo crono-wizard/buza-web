@@ -40,7 +40,7 @@ final readonly class PriceQuote
         array $extraPrices,
         array $extras = [],
     ): self {
-        $allowed = $mode->categoryCodes();
+        $allowed = $mode->extraCategoryCodes();
         $charged = [];
         $extrasTotal = Money::zero();
 
