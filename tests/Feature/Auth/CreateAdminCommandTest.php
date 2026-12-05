@@ -16,11 +16,13 @@ function createAdmin(array $arguments = [], string $password = 'contrasena-segur
         '--name' => 'Dueña BUZA',
         '--email' => 'Duena@Example.com',
     ], $arguments))
-        ->expectsQuestion('Contraseña (mínimo 10 caracteres)', $password)
+        ->expectsQuestion('Contraseña (mínimo 12 caracteres)', $password)
         ->expectsQuestion('Repite la contraseña', $confirmation ?? $password);
 }
 
 it('creates an active admin with the typed password', function () {
+    requireAdminTwoFactor();
+
     createAdmin()
         ->expectsOutputToContain('Administrador duena creado.')
         ->expectsOutputToContain('deberá configurar la verificación en dos pasos')
@@ -42,7 +44,7 @@ it('asks for the name and email when not given as options', function () {
     $this->artisan('buza:create-admin', ['username' => 'duena'])
         ->expectsQuestion('Nombre completo', 'Dueña BUZA')
         ->expectsQuestion('Correo (opcional, Enter para omitir)', 'duena@example.com')
-        ->expectsQuestion('Contraseña (mínimo 10 caracteres)', 'contrasena-segura')
+        ->expectsQuestion('Contraseña (mínimo 12 caracteres)', 'contrasena-segura')
         ->expectsQuestion('Repite la contraseña', 'contrasena-segura')
         ->assertSuccessful();
 
@@ -53,7 +55,7 @@ it('asks for the name and email when not given as options', function () {
 it('creates an admin without email when the question is skipped', function () {
     $this->artisan('buza:create-admin', ['username' => 'duena', '--name' => 'Dueña BUZA'])
         ->expectsQuestion('Correo (opcional, Enter para omitir)', '')
-        ->expectsQuestion('Contraseña (mínimo 10 caracteres)', 'contrasena-segura')
+        ->expectsQuestion('Contraseña (mínimo 12 caracteres)', 'contrasena-segura')
         ->expectsQuestion('Repite la contraseña', 'contrasena-segura')
         ->assertSuccessful();
 
@@ -66,11 +68,22 @@ it('creates an admin without email when the option is empty', function () {
     expect(User::sole()->email)->toBeNull();
 });
 
-it('sends the new admin to the two-factor setup after login', function () {
+it('sends the new admin to the two-factor setup after login when the setting requires it', function () {
+    requireAdminTwoFactor();
     createAdmin()->assertSuccessful();
 
     $this->post(gestion('/login'), ['username' => 'duena', 'password' => 'contrasena-segura']);
     $this->get(gestion('/'))->assertRedirect(gestion('/seguridad/2fa'));
+});
+
+// P-44: with the setting off (default) the new admin goes straight in.
+it('lets the new admin in without two-factor when the setting does not require it', function () {
+    createAdmin()
+        ->doesntExpectOutputToContain('deberá configurar la verificación en dos pasos')
+        ->assertSuccessful();
+
+    $this->post(gestion('/login'), ['username' => 'duena', 'password' => 'contrasena-segura']);
+    $this->get(gestion('/'))->assertOk();
 });
 
 it('rejects a short or unconfirmed password', function (string $password, string $confirmation) {
@@ -81,6 +94,7 @@ it('rejects a short or unconfirmed password', function (string $password, string
     expect(User::count())->toBe(0);
 })->with([
     'short' => ['corta', 'corta'],
+    'eleven characters (P-44)' => ['once-caract', 'once-caract'],
     'mismatch' => ['contrasena-segura', 'contrasena-otra'],
 ]);
 

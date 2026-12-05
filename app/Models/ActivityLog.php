@@ -66,7 +66,7 @@ class ActivityLog extends Model
         'discount_value' => 'Valor del descuento', 'discount_total' => 'Descuento', 'subtotal' => 'Subtotal',
         'after_close' => 'Después del cierre', 'driver' => 'Impresora',
         'category' => 'Categoría', 'kind' => 'Tipo', 'all_branches' => 'Todas las sucursales', 'sold' => 'Se vende',
-        'quantity' => 'Cantidad',
+        'quantity' => 'Cantidad', 'admin_2fa_required' => 'Exigir 2FA a administradores',
     ];
 
     public static function fieldLabel(string|int $key): string

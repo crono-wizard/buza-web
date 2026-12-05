@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Actions\Users\ResetTwoFactor as ResetTwoFactorAction;
 use App\Actions\Users\SetTemporaryPassword;
 use App\Models\User;
+use App\Services\Settings\Settings;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -22,7 +23,7 @@ class ResetTwoFactor extends Command
 
     public const LOG_SOURCE = 'consola: buza:reset-2fa';
 
-    public function handle(ResetTwoFactorAction $resetTwoFactor, SetTemporaryPassword $setTemporaryPassword): int
+    public function handle(ResetTwoFactorAction $resetTwoFactor, SetTemporaryPassword $setTemporaryPassword, Settings $settings): int
     {
         $username = mb_strtolower(trim((string) $this->argument('username')));
         $user = User::where('username', $username)->first();
@@ -72,7 +73,8 @@ class ResetTwoFactor extends Command
             $this->line('Al entrar deberá cambiarla.');
         }
 
-        if ($user->isAdmin()) {
+        // P-44: only when the security setting requires two-factor from admins.
+        if ($user->isAdmin() && $settings->requireAdminTwoFactor()) {
             $this->line('Al iniciar sesión deberá configurar la verificación en dos pasos antes de continuar.');
         }
 

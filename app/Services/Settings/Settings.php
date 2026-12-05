@@ -30,6 +30,9 @@ class Settings
         self::TICKET_TAX_ID => null,
     ];
 
+    /** AUT-03, P-44: two-factor required for admins; off unless enabled. */
+    public const SECURITY_REQUIRE_ADMIN_TWO_FACTOR = 'security.require_admin_two_factor';
+
     private const CACHE_KEY = 'settings.all';
 
     public function get(string $key, mixed $default = null): mixed
@@ -50,6 +53,11 @@ class Settings
         $value = $this->get(self::POS_DISCOUNT_MAX_PERCENT);
 
         return $value === null ? null : (int) $value;
+    }
+
+    public function requireAdminTwoFactor(): bool
+    {
+        return (bool) $this->get(self::SECURITY_REQUIRE_ADMIN_TWO_FACTOR, false);
     }
 
     /**

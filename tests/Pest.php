@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Services\Branches\BranchContext;
 use App\Services\Pricing\Money;
 use App\Services\Printing\TicketLayout;
+use App\Services\Settings\Settings;
 use Database\Seeders\ToppingCategorySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
@@ -82,6 +83,12 @@ const TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
 function actingWithConfirmedPassword(User $user)
 {
     return test()->actingAs($user)->withSession(['auth.password_confirmed_at' => time()]);
+}
+
+/** P-44: the security setting "Exigir verificación en dos pasos a administradores" (off by default). */
+function requireAdminTwoFactor(bool $required = true): void
+{
+    app(Settings::class)->put(Settings::SECURITY_REQUIRE_ADMIN_TWO_FACTOR, $required);
 }
 
 function currentOtp(string $secret = TOTP_SECRET): string
