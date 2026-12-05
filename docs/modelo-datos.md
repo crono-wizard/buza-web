@@ -279,7 +279,7 @@ Convenciones: `id` = `BIGINT UNSIGNED AUTO_INCREMENT PK`; `timestamps` = `create
 | is_active | BOOLEAN | no | Default 1. |
 | must_change_password | BOOLEAN | no | Default 1. |
 | can_record_cash_movements | BOOLEAN | no | Default 0. Permiso de staff para registrar retiros/gastos. Ignorado para admin (siempre pueden). |
-| two_factor_secret | TEXT | sí | Cifrado (Fortify). Obligatorio confirmado para admin; opcional para staff. |
+| two_factor_secret | TEXT | sí | Cifrado (Fortify). Opcional; obligatorio confirmado para admin solo si `security.require_admin_two_factor` (P-44). |
 | two_factor_recovery_codes | TEXT | sí | Cifrado. |
 | two_factor_confirmed_at | DATETIME | sí | |
 | last_login_at | DATETIME | sí | |
@@ -346,7 +346,7 @@ Un dispositivo sirve solo si `user_id` es el del usuario que inicia sesión y `e
 
 Índices: `INDEX(subject_type, subject_id)`, `INDEX(user_id, created_at)`, `INDEX(branch_id, created_at)`, `INDEX(action, created_at)`. Retención 12 meses (purga mensual).
 
-Acciones (`App\Enums\ActivityAction`, P-41): `user.created|updated|deactivated|reactivated|password_reset|two_factor_reset|password_changed|two_factor_enabled|two_factor_disabled`, `branch.created|updated`, `product|size|topping.created|updated|activated|deactivated`, `prices.base_updated|branch_updated|base_applied`, `settings.pos_updated|ticket_updated`, `cash_session.opened|closed|reopened|adjusted`, `cash_movement.created`, `sale.completed|discount_applied|voided|reprinted`. Talonarios y ventas manuales se agregan con su módulo.
+Acciones (`App\Enums\ActivityAction`, P-41): `user.created|updated|deactivated|reactivated|password_reset|two_factor_reset|password_changed|two_factor_enabled|two_factor_disabled`, `branch.created|updated`, `product|size|topping.created|updated|activated|deactivated`, `prices.base_updated|branch_updated|base_applied`, `settings.pos_updated|ticket_updated|security_updated` (este último con el campo `admin_2fa_required`, P-44), `cash_session.opened|closed|reopened|adjusted`, `cash_movement.created`, `sale.completed|discount_applied|voided|reprinted`. Talonarios y ventas manuales se agregan con su módulo.
 
 ### 3.2 Catálogo y precios
 
@@ -738,6 +738,7 @@ Claves iniciales:
 | `ticket.business_name` | `null` | Razón social opcional. |
 | `ticket.tax_id` | `null` | RFC opcional. |
 | `pos.discount_max_percent` | `null` | Tope de descuento para staff en % del subtotal; `null` = sin tope. |
+| `security.require_admin_two_factor` | `false` | Exigir 2FA a los administradores (AUT-03, P-44). |
 
 Se leen con caché (invalidada al guardar). No se usan para nada que necesite integridad referencial.
 
