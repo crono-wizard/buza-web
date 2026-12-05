@@ -24,9 +24,9 @@ class SalesReport
     /**
      * @return array{days: list<array{date: CarbonImmutable, sales: int, total: Money}>, metrics: array<string, Money|int>, max: Money, categories: list<array{name: string, pieces: int, total: Money}>}
      */
-    public function build(CarbonImmutable $from, CarbonImmutable $to, ?int $branchId = null): array
+    public function build(CarbonImmutable $from, CarbonImmutable $to, ?int $branchId = null, bool $includeLegacy = true): array
     {
-        $sales = fn (): Builder => CompletedSales::query($from, $to, $branchId);
+        $sales = fn (): Builder => CompletedSales::query($from, $to, $branchId, $includeLegacy);
 
         $byDay = $sales()
             ->selectRaw('business_date, COUNT(*) AS sales, SUM(total) AS total')

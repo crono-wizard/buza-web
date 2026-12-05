@@ -1,4 +1,5 @@
-{{-- Date range and branch filter (GET). $action, $from, $to, $branchId, $branches; optional $extra: view with more fields. Stacked on phones. --}}
+{{-- Date range and branch filter (GET). $action, $from, $to, $branchId, $branches; optional $extra: view with more fields;
+     optional $includeLegacy: REP-06 checkbox (hidden 0 + checkbox 1, on by default). Stacked on phones. --}}
 @php($field = 'mt-2 block min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base')
 <form method="GET" action="{{ $action }}" class="mt-6 grid grid-cols-1 gap-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:flex sm:flex-wrap sm:items-end sm:p-5">
     <div class="grid grid-cols-2 gap-3 sm:contents">
@@ -20,6 +21,14 @@
             @endforeach
         </select>
     </div>
+    @isset($includeLegacy)
+        <label class="flex min-h-11 items-center gap-3 text-base text-slate-700">
+            <input type="hidden" name="include_legacy" value="0">
+            <input type="checkbox" name="include_legacy" value="1" @checked($includeLegacy)
+                class="size-5 rounded border-slate-300 text-buza-blue focus:ring-buza-blue">
+            Incluir ventas legacy
+        </label>
+    @endisset
     @isset($extra)
         @include($extra, ['field' => $field])
     @endisset

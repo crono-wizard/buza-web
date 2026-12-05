@@ -7,7 +7,7 @@
 
     @include('gestion.admin.reports._tabs')
 
-    @include('gestion.admin._filters', ['action' => route('admin.reports.index')])
+    @include('gestion.admin._filters', ['action' => route('admin.reports.index'), 'includeLegacy' => $includeLegacy])
 
     <p class="mt-4 text-sm text-slate-600">Solo ventas cobradas; las anuladas no suman (se ven aparte en Descuentos).</p>
 

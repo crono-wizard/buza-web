@@ -22,6 +22,17 @@ class User extends Authenticatable
     public const USERNAME_PATTERN = '/^[a-z0-9._-]{3,50}$/';
 
     /**
+     * MIG-05 (P-45): usernames of the inactive users created for the legacy
+     * vendors (legacy.zaid). Nobody else can take one.
+     */
+    public const LEGACY_USERNAME_PREFIX = 'legacy.';
+
+    public static function isLegacyUsername(string $username): bool
+    {
+        return str_starts_with(mb_strtolower(trim($username)), self::LEGACY_USERNAME_PREFIX);
+    }
+
+    /**
      * The attributes that are mass assignable.
      *
      * role, is_active, must_change_password and can_record_cash_movements are

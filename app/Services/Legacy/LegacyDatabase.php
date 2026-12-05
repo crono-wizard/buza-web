@@ -75,6 +75,12 @@ final class LegacyDatabase
         return Money::fromCents((int) round((float) $value * 100));
     }
 
+    /** SHA-256 of the copy (identical to the given file), for the activity log. */
+    public function sha256(): string
+    {
+        return hash_file('sha256', $this->copy);
+    }
+
     public function close(): void
     {
         unset($this->pdo);

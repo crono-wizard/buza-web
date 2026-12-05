@@ -21,9 +21,9 @@ class DiscountReport
     /**
      * @return array{discounts: array{count: int, total: Money, gross: Money}, byUser: list<array>, byReason: list<array>, voids: array{count: int, total: Money, after_close: int}, voidsByUser: list<array>}
      */
-    public function build(CarbonImmutable $from, CarbonImmutable $to, ?int $branchId = null): array
+    public function build(CarbonImmutable $from, CarbonImmutable $to, ?int $branchId = null, bool $includeLegacy = true): array
     {
-        $discounted = fn (): Builder => CompletedSales::query($from, $to, $branchId)
+        $discounted = fn (): Builder => CompletedSales::query($from, $to, $branchId, $includeLegacy)
             ->where('sales.discount_type', '!=', DiscountType::None);
 
         $totals = $discounted()->selectRaw('COUNT(*) AS count, COALESCE(SUM(discount_total), 0) AS total, COALESCE(SUM(subtotal), 0) AS gross')->toBase()->first();

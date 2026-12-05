@@ -5,7 +5,7 @@
 @section('page')
     <h1 class="text-2xl font-semibold text-slate-900">Ingresos</h1>
 
-    @include('gestion.admin._filters', ['action' => route('gestion.home')])
+    @include('gestion.admin._filters', ['action' => route('gestion.home'), 'includeLegacy' => $includeLegacy])
 
     {{-- REP-02 --}}
     <dl class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">

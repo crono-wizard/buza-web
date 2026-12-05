@@ -21,6 +21,9 @@ class SalePrintController extends Controller
     /** HTML of one document (?tipo=cliente|caja|reimpresion, default reimpresion). No side effects. */
     public function show(Sale $anySale, SaleDocuments $documents, HtmlTicketRenderer $html): Response
     {
+        // P-45: a legacy sale is never printed as a new ticket.
+        abort_if($anySale->isLegacy(), 403, 'Una venta del sistema anterior no se imprime.');
+
         $type = PrintType::fromSlug(request()->query('tipo'));
         $type = in_array($type, [PrintType::Customer, PrintType::CashCopy], true) ? $type : PrintType::Reprint;
 
@@ -29,6 +32,8 @@ class SalePrintController extends Controller
 
     public function store(PrintRequest $request, Sale $anySale, PrintJob $printJob): JsonResponse
     {
+        abort_if($anySale->isLegacy(), 403, 'Una venta del sistema anterior no se imprime.');
+
         return response()->json($printJob->handle(
             $request->user(), $anySale, $request->job(), $request->driver(),
             fn (PrintType $type) => route('admin.sales.ticket', [$anySale, 'tipo' => $type->slug()]),

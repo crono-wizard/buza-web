@@ -52,6 +52,8 @@ use Illuminate\Support\Facades\Route;
 // Admin routes read cash sessions and sales of any branch, explicitly.
 Route::bind('anyCashSession', fn (string $id) => CashSession::acrossBranches()->findOrFail((int) $id));
 Route::bind('anySale', fn (string $id) => Sale::acrossBranches()->findOrFail((int) $id));
+// P-45: the POS never shows a legacy sale (no cash session; read only, admin only).
+Route::bind('sale', fn (string $id) => Sale::notLegacy()->findOrFail((int) $id));
 
 Route::get('/robots.txt', [RobotsController::class, 'gestion'])->name('gestion.robots');
 

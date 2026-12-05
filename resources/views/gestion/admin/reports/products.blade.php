@@ -7,7 +7,7 @@
 
     @include('gestion.admin.reports._tabs')
 
-    @include('gestion.admin._filters', ['action' => route('admin.reports.products')])
+    @include('gestion.admin._filters', ['action' => route('admin.reports.products'), 'includeLegacy' => $includeLegacy])
 
     <p class="mt-4 text-base text-slate-700">
         <span class="font-semibold tabular-nums">{{ $pieces }}</span> piezas vendidas en el periodo,

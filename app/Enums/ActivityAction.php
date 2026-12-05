@@ -60,6 +60,8 @@ enum ActivityAction: string
     case SaleVoided = 'sale.voided';
     case SaleReprinted = 'sale.reprinted';
 
+    case LegacySalesImported = 'legacy.sales_imported';
+
     /** Entities (prefix of the action) and their labels, for the filter. */
     public const ENTITIES = [
         'user' => 'Usuarios',
@@ -73,6 +75,7 @@ enum ActivityAction: string
         'cash_session' => 'Cajas',
         'cash_movement' => 'Movimientos de efectivo',
         'sale' => 'Ventas',
+        'legacy' => 'Sistema anterior',
     ];
 
     public function entity(): string
@@ -127,6 +130,7 @@ enum ActivityAction: string
             self::SaleDiscountApplied => 'Descuento aplicado',
             self::SaleVoided => 'Venta anulada',
             self::SaleReprinted => 'Ticket reimpreso',
+            self::LegacySalesImported => 'Historial legacy importado',
         };
     }
 

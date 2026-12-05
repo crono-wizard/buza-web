@@ -346,7 +346,7 @@ Un dispositivo sirve solo si `user_id` es el del usuario que inicia sesión y `e
 
 Índices: `INDEX(subject_type, subject_id)`, `INDEX(user_id, created_at)`, `INDEX(branch_id, created_at)`, `INDEX(action, created_at)`. Retención 12 meses (purga mensual).
 
-Acciones (`App\Enums\ActivityAction`, P-41): `user.created|updated|deactivated|reactivated|password_reset|two_factor_reset|password_changed|two_factor_enabled|two_factor_disabled`, `branch.created|updated`, `product|size|topping.created|updated|activated|deactivated`, `prices.base_updated|branch_updated|base_applied`, `settings.pos_updated|ticket_updated|security_updated` (este último con el campo `admin_2fa_required`, P-44), `cash_session.opened|closed|reopened|adjusted`, `cash_movement.created`, `sale.completed|discount_applied|voided|reprinted`. Talonarios y ventas manuales se agregan con su módulo.
+Acciones (`App\Enums\ActivityAction`, P-41): `user.created|updated|deactivated|reactivated|password_reset|two_factor_reset|password_changed|two_factor_enabled|two_factor_disabled`, `branch.created|updated`, `product|size|topping.created|updated|activated|deactivated`, `prices.base_updated|branch_updated|base_applied`, `settings.pos_updated|ticket_updated|security_updated` (este último con el campo `admin_2fa_required`, P-44), `cash_session.opened|closed|reopened|adjusted`, `cash_movement.created`, `sale.completed|discount_applied|voided|reprinted`, `legacy.sales_imported` (P-45: sin sujeto ni usuario, un registro por ejecución con los conteos, `source_sha256` e `import_type` `initial`/`incremental`). Talonarios y ventas manuales se agregan con su módulo.
 
 ### 3.2 Catálogo y precios
 
@@ -581,7 +581,7 @@ Emisión: `SELECT last_manual_folio_number FROM branches WHERE id=? FOR UPDATE`,
 |---|---|---|---|
 | id | BIGINT UNSIGNED | no | PK global |
 | branch_id | BIGINT UNSIGNED | no | FK `branches` |
-| cash_session_id | BIGINT UNSIGNED | no | FK `cash_sessions` |
+| cash_session_id | BIGINT UNSIGNED | sí | FK `cash_sessions`. Nulo solo en ventas legacy (P-45). |
 | user_id | BIGINT UNSIGNED | no | FK `users` (quien vendió) |
 | folio_number | INT UNSIGNED | sí | Número dentro de su serie (regular o manual). Nulo solo en ventas legacy con folio `LEG-…`. |
 | folio | VARCHAR(20) | no | Folio visible: `PAD-000123`, `PAD-M-0001` o `LEG-000001`. `UNIQUE`. |
@@ -614,6 +614,7 @@ Constraints:
 - `UNIQUE(branch_id, is_manual, folio_number)` → consecutivo único por sucursal y serie (los `NULL` de legacy `LEG` no chocan).
 - `UNIQUE(folio)`, `UNIQUE(idempotency_key)`.
 - `CHECK (folio_number IS NOT NULL OR is_legacy = 1)`.
+- `sales_cash_session_check`: `CHECK (cash_session_id IS NOT NULL OR is_legacy = 1)` (P-45).
 - `CHECK (is_manual = 0 OR (manual_folio_batch_id IS NOT NULL AND captured_by IS NOT NULL))`.
 - `CHECK (is_manual = 0 OR is_legacy = 0)`.
 - `CHECK (discount_type = 'none' OR discount_reason IS NOT NULL OR is_legacy = 1)`.
@@ -658,11 +659,13 @@ Folio manual: `CONCAT(manual_folio_series, '-', LPAD(n, 4, '0'))` (4 dígitos; s
 | discount_amount | DECIMAL(10,2) | no | Parte prorrateada del descuento de la venta. |
 | total | DECIMAL(10,2) | no | `CHECK (total = subtotal - discount_amount)` |
 | note | VARCHAR(255) | sí | |
+| legacy_id_ext | VARCHAR(64) | sí | `UNIQUE`. `ventas.id_ext` de la fila de origen (P-45; el máximo real es de 22 caracteres). Nulo en ventas nuevas. |
+| legacy_checksum | CHAR(64) | sí | SHA-256 de las columnas de origen de la fila, para detectar cambios en una importación incremental. |
 | created_at | DATETIME | no | |
 
 `UNIQUE(sale_id, line_number)`; `INDEX(branch_id, created_at)`; `INDEX(product_id)`; `INDEX(size_id)`.
 
-CHECKs de P-42 (la futura importación del historial legacy debe cumplirlos):
+CHECKs de P-42 (la importación del historial legacy los cumple):
 - `sale_items_kind_check`: `kind IN ('ice_cream','fixed')`.
 - `sale_items_ice_cream_check`: `kind <> 'ice_cream' OR (size_id IS NOT NULL AND size_name IS NOT NULL AND topping_mode IS NOT NULL AND quantity = 1)`.
 - `sale_items_fixed_check`: `kind <> 'fixed' OR (size_id IS NULL AND size_name IS NULL AND topping_mode IS NULL AND included_toppings = 0 AND extras_total = 0)`.
@@ -788,20 +791,26 @@ El scope filtra por la sucursal activa del contexto actual. Si no hay sucursal a
 | `sync_queue` | Eliminada |
 | — | `branches`, `cash_sessions`, `cash_movements`, `cash_session_adjustments`, `manual_folio_batches`, `print_logs`, `products`, `sliders`, `gallery_images`, `settings` |
 
-## 6. Migración de `buza.db` (comando `buza:import-legacy`)
+## 6. Migración de `buza.db`
 
-Destino: sucursal `PAD`. Idempotente por `legacy_folio` + fecha + hora + vendor (se puede repetir en staging; en producción se ejecuta una vez).
+Dos comandos, en este orden y con la misma copia: `buza:import-legacy-catalog` (catálogo, §7) y `buza:import-legacy-sales` (ventas, P-45). Los dos copian el archivo a `storage/app/legacy`, lo abren en solo lectura y borran la copia al terminar.
 
-1. **Usuarios**: por cada `vendor` distinto se crea (o reutiliza) un usuario `staff` **inactivo**, contraseña aleatoria, asignado a `PAD`. Las ventas con `vendor` vacío se asignan al usuario inactivo genérico `legacy-desconocido` (P-21).
-2. **Catálogo**: tamaños y toppings legacy se mapean por nombre normalizado (sin acentos, minúsculas). Lo que no se mapea se conserva solo como snapshot (`size_name`, `topping_name`) y se reporta.
-3. **Agrupación**: filas de `ventas` agrupadas por (`fecha`, `folio`, `vendor`, `hora`) → una venta; `linea` define `line_number`.
-4. **Folios**: válido = numérico y su número aparece en un solo grupo. Válido → `folio_number` = número, `folio` = `PAD-%06d`. Inválido (`undefined`, `NaN`, vacío, no numérico) o repetido en más de un grupo (todas las ocurrencias, ej. 1440) → `folio_number` NULL, `folio` = `LEG-%06d` consecutivo propio. Siempre `legacy_folio` = texto original e `is_legacy = 1`.
-5. **Toppings de cada línea**: el legacy concatenaba en orden incluidos, extras endulzados, extras sanísimos. Si el número de nombres coincide con `qty_extra_dul + qty_extra_san` + incluidos elegidos, se asigna `kind` por posición; si no, todos como `included` con precio 0 y el importe de extras queda en `extras_total` (de `extra_monto`). Se reporta cuántas líneas usaron cada criterio.
-6. **Importes**: `subtotal_línea = total + descuento_monto`; descuento de la venta = Σ `descuento_monto`; `discount_type` según `descuento_tipo` (`''` → `none`). Pago por venta = Σ `pago_efectivo` / Σ `pago_tarjeta`; si la suma no cuadra con el total por redondeo del legacy, la diferencia se ajusta en el método predominante y se reporta.
-7. **Sesiones**: una `cash_session` con `origin = legacy`, abierta y cerrada ese día (`opened_by` = vendor de la primera venta del día, fondo 0) por cada `business_date`, con totales calculados.
-8. **Consecutivo**: `branches.last_folio_number` de `PAD` = máximo `folio_number` válido migrado.
-9. **Reporte final**: ventas y líneas migradas, folios reasignados a `LEG`, filas no mapeables, y por día: Σ `ventas.total` de la fuente vs Σ `sales.total` migradas (deben coincidir).
-10. **Limitación**: las líneas descartadas por `INSERT OR IGNORE` en el legacy nunca se guardaron en `buza.db`; no son recuperables.
+`buza:import-legacy-sales {ruta} [--dry-run] [--force]` (`App\Services\Legacy\LegacySalesImporter`):
+
+1. **Destino**: sucursal `PAD`, `is_legacy = 1`, `cash_session_id` nulo (sin caja; no aparecen en cortes). Todo en una transacción.
+2. **Lectura** (`LegacySalesReader`): valida cada fila (id_ext único, importes, fecha y hora `hh:mm a.m./p.m.`, efectivo + tarjeta = total, extras ≤ bruto). Una fila ilegible aborta.
+3. **Agrupación**: por (`fecha`, `hora`, `vendor`, `folio`) → una venta; `line_number` = 1..n en el orden de `linea`. `sold_at` = fecha y hora en la zona de la app; `business_date` = `fecha`.
+4. **Folios** (`LegacyFolioAssigner`): número válido (1..9 dígitos, ≥ 1) y libre en la serie regular de `PAD` → `folio_number` = número, `folio` = `PAD-%06d`. Si se repite, la venta más antigua lo conserva. Inválidos y repeticiones → `folio_number` NULL, `folio` = `LEG-%06d` (continúa desde el `LEG` más alto). Siempre `legacy_folio` = texto original.
+5. **Catálogo** (`LegacySalePlanner`): producto (categoría Helados), tamaño, modalidad (`sin`/`endulzados`/`sanisimos`/`combinados` → `none`/`sweet`/`healthy`/`mixed`) y toppings por nombre normalizado, sin importar si están activos o disponibles en `PAD`. Producto, tamaño o modalidad sin mapear aborta; topping sin mapear → `topping_id` NULL con su nombre congelado. `included_toppings` = `qty_top` (0 en `sin`).
+6. **Toppings de cada línea**: el legacy concatenaba incluidos, extras endulzados y extras sanísimos. Si nombres ≥ extras, nombres − extras ≤ `qty_top` y los precios de extra de `config` × cantidades = `extra_monto`, los últimos nombres son extras con su precio; si no, todos `included` a precio 0 y el importe solo en `extras_total` (se reporta). Categoría de un incluido: la única del topping, o la de la modalidad.
+7. **Importes tal como se registraron**: `subtotal_línea = total + descuento_monto`, `extras_total = extra_monto`, `unit_price = subtotal − extras`, `discount_amount = descuento_monto`. Venta: sumas de sus líneas; `discount_type` según `descuento_tipo`, `discount_value` y motivo "Importado del sistema anterior". Pago = Σ `pago_efectivo` / Σ `pago_tarjeta` (método según cuál es cero).
+8. **Usuarios**: uno por `vendor`, `legacy.<vendor>` (vacío → `legacy.desconocido`), staff inactivo en `PAD`, contraseña aleatoria descartada.
+9. **Idempotencia**: cada línea guarda `legacy_id_ext` y `legacy_checksum`. Un grupo ya importado se cuenta y se salta; una fila cambiada o una línea nueva en una venta ya importada se reportan y no se tocan.
+10. **Consecutivo**: `last_folio_number` de `PAD` = max(actual, máximo conservado), con la fila bloqueada. Fail-closed: si `PAD` tiene ventas no legacy (no manuales) con número ≤ el máximo conservado, aborta antes de escribir.
+11. **Conciliación y reporte**: después de insertar se suman desde la base ventas, neto, efectivo y tarjeta por mes y el número de líneas; si no coinciden con el origen, se revierte todo. El reporte (igual en `--dry-run`) lista conteos, `LEG` con su original, usuarios, sin mapear, extras sin identificar, cambios y la conciliación. Un registro `legacy.sales_imported` por ejecución real.
+12. **Limitación**: las líneas descartadas por `INSERT OR IGNORE` en el legacy nunca se guardaron en `buza.db`; no son recuperables.
+
+El origen `legacy` de `cash_sessions` queda sin uso.
 
 La tabla `logs` legacy no se migra (su retención de 12 meses la haría casi irrelevante); se conserva una copia de `buza.db` como archivo de respaldo.
 

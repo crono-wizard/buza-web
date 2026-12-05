@@ -27,7 +27,7 @@ class ReportController extends Controller
     {
         return view('gestion.admin.reports.products', [
             ...$this->filters($request),
-            ...$report->build($request->from(), $request->to(), $request->branchId()),
+            ...$report->build($request->from(), $request->to(), $request->branchId(), $request->includeLegacy()),
         ]);
     }
 
@@ -35,17 +35,17 @@ class ReportController extends Controller
     {
         return view('gestion.admin.reports.discounts', [
             ...$this->filters($request),
-            ...$report->build($request->from(), $request->to(), $request->branchId()),
+            ...$report->build($request->from(), $request->to(), $request->branchId(), $request->includeLegacy()),
         ]);
     }
 
     public function export(ExportRequest $request, SalesCsvExporter $exporter): StreamedResponse
     {
-        [$type, $from, $to, $branchId] = [$request->type(), $request->from(), $request->to(), $request->branchId()];
+        [$type, $from, $to, $branchId, $includeLegacy] = [$request->type(), $request->from(), $request->to(), $request->branchId(), $request->includeLegacy()];
 
-        return response()->streamDownload(function () use ($exporter, $type, $from, $to, $branchId) {
+        return response()->streamDownload(function () use ($exporter, $type, $from, $to, $branchId, $includeLegacy) {
             $output = fopen('php://output', 'w');
-            $exporter->write($output, $type, $from, $to, $branchId);
+            $exporter->write($output, $type, $from, $to, $branchId, $includeLegacy);
             fclose($output);
         }, $exporter->filename($type, $from, $to, $branchId), ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
@@ -59,12 +59,17 @@ class ReportController extends Controller
             'from' => $request->from(),
             'to' => $request->to(),
             'branchId' => $request->branchId(),
+            'includeLegacy' => $request->includeLegacy(),
             'branches' => Branch::ordered()->get(['id', 'name']),
-            'query' => array_filter([
-                'from' => $request->from()->toDateString(),
-                'to' => $request->to()->toDateString(),
-                'branch_id' => $request->branchId(),
-            ]),
+            'query' => [
+                ...array_filter([
+                    'from' => $request->from()->toDateString(),
+                    'to' => $request->to()->toDateString(),
+                    'branch_id' => $request->branchId(),
+                ]),
+                // REP-06: only sent when turned off (on is the default).
+                ...($request->includeLegacy() ? [] : ['include_legacy' => 0]),
+            ],
         ];
     }
 }
