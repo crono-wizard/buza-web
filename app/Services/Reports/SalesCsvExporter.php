@@ -14,7 +14,8 @@ use Carbon\CarbonPeriod;
 use Generator;
 
 /**
- * REP-07: CSV of completed sales (one row per sale, its lines in one column;
+ * REP-07: CSV of completed sales (legacy ones marked, and left out when the
+ * REP-06 filter says so) (one row per sale, its lines in one column;
  * ice creams in "Helados", fixed-price pieces in "Otras piezas", P-42) or of the summary per day. UTF-8 with BOM so Excel reads accents;
  * comma separator, decimal point. Sales are walked by id in chunks (lazy), so
  * a year of sales never sits in memory. Text cells that a spreadsheet would
@@ -34,11 +35,11 @@ class SalesCsvExporter
      *
      * @param  resource  $handle
      */
-    public function write($handle, string $type, CarbonImmutable $from, CarbonImmutable $to, ?int $branchId = null): void
+    public function write($handle, string $type, CarbonImmutable $from, CarbonImmutable $to, ?int $branchId = null, bool $includeLegacy = true): void
     {
         fwrite($handle, self::BOM);
 
-        $rows = $type === 'dias' ? $this->days($from, $to, $branchId) : $this->sales($from, $to, $branchId);
+        $rows = $type === 'dias' ? $this->days($from, $to, $branchId, $includeLegacy) : $this->sales($from, $to, $branchId, $includeLegacy);
 
         foreach ($rows as $row) {
             fputcsv($handle, $row, ',', '"', '');
@@ -63,12 +64,12 @@ class SalesCsvExporter
     /**
      * @return Generator<int, list<string|int>>
      */
-    private function sales(CarbonImmutable $from, CarbonImmutable $to, ?int $branchId): Generator
+    private function sales(CarbonImmutable $from, CarbonImmutable $to, ?int $branchId, bool $includeLegacy): Generator
     {
         yield ['Fecha', 'Hora', 'Sucursal', 'Folio', 'Atendió', 'Helados', 'Otras piezas', 'Detalle', 'Subtotal', 'Descuento',
-            'Tipo de descuento', 'Motivo del descuento', 'Total', 'Pago', 'Efectivo', 'Tarjeta', 'Manual'];
+            'Tipo de descuento', 'Motivo del descuento', 'Total', 'Pago', 'Efectivo', 'Tarjeta', 'Manual', 'Legacy'];
 
-        $sales = CompletedSales::query($from, $to, $branchId)
+        $sales = CompletedSales::query($from, $to, $branchId, $includeLegacy)
             ->with(['branch:id,name', 'user:id,name', 'items.toppings'])
             ->lazyById(500, 'sales.id', 'id');
 
@@ -92,6 +93,7 @@ class SalesCsvExporter
                 Money::of($sale->cash_amount)->toDecimal(),
                 Money::of($sale->card_amount)->toDecimal(),
                 $sale->is_manual ? 'Sí' : 'No',
+                $sale->is_legacy ? 'Sí' : 'No',
             ];
         }
     }
@@ -124,14 +126,14 @@ class SalesCsvExporter
      *
      * @return Generator<int, list<string|int>>
      */
-    private function days(CarbonImmutable $from, CarbonImmutable $to, ?int $branchId): Generator
+    private function days(CarbonImmutable $from, CarbonImmutable $to, ?int $branchId, bool $includeLegacy): Generator
     {
-        yield ['Fecha', 'Sucursal', 'Órdenes', 'Helados', 'Otras piezas', 'Bruto', 'Descuentos', 'Neto', 'Efectivo', 'Tarjeta', 'Extras'];
+        yield ['Fecha', 'Sucursal', 'Órdenes', 'Helados', 'Otras piezas', 'Bruto', 'Descuentos', 'Neto', 'Efectivo', 'Tarjeta', 'Extras', 'Órdenes legacy'];
 
         $branch = $branchId === null ? 'Todas' : (string) Branch::whereKey($branchId)->value('name');
 
-        $totals = CompletedSales::query($from, $to, $branchId)
-            ->selectRaw('business_date, COUNT(*) AS sales, SUM(items_count) AS items, SUM(subtotal) AS gross, SUM(discount_total) AS discounts,
+        $totals = CompletedSales::query($from, $to, $branchId, $includeLegacy)
+            ->selectRaw('business_date, COUNT(*) AS sales, SUM(is_legacy) AS legacy, SUM(items_count) AS items, SUM(subtotal) AS gross, SUM(discount_total) AS discounts,
                 SUM(total) AS net, SUM(cash_amount) AS cash, SUM(card_amount) AS card')
             ->groupBy('business_date')
             ->toBase()->get()
@@ -139,7 +141,7 @@ class SalesCsvExporter
 
         $extras = SaleItem::query()
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
-            ->whereIn('sales.id', CompletedSales::query($from, $to, $branchId)->select('sales.id'))
+            ->whereIn('sales.id', CompletedSales::query($from, $to, $branchId, $includeLegacy)->select('sales.id'))
             ->selectRaw('sales.business_date AS business_date, SUM(sale_items.extras_total) AS extras,
                 SUM(CASE WHEN sale_items.kind = ? THEN sale_items.quantity ELSE 0 END) AS other', [CategoryKind::Fixed->value])
             ->groupBy('sales.business_date')
@@ -162,6 +164,7 @@ class SalesCsvExporter
                 Money::of($row->cash ?? '0')->toDecimal(),
                 Money::of($row->card ?? '0')->toDecimal(),
                 Money::of($extras->get($key)->extras ?? '0')->toDecimal(),
+                (int) ($row->legacy ?? 0),
             ];
         }
     }

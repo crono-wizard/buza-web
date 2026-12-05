@@ -16,10 +16,11 @@ class DashboardController extends Controller
     public function __invoke(ReportRequest $request, SalesReport $report): View
     {
         return view('gestion.dashboard', [
-            ...$report->build($request->from(), $request->to(), $request->branchId()),
+            ...$report->build($request->from(), $request->to(), $request->branchId(), $request->includeLegacy()),
             'from' => $request->from(),
             'to' => $request->to(),
             'branchId' => $request->branchId(),
+            'includeLegacy' => $request->includeLegacy(),
             'branches' => Branch::ordered()->get(['id', 'name']),
         ]);
     }

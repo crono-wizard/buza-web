@@ -25,9 +25,9 @@ class ProductMixReport
     /**
      * @return array{items: int, pieces: int, product_categories: list<array>, products: list<array>, sizes: list<array>, modes: list<array>, toppings: list<array>, categories: list<array>}
      */
-    public function build(CarbonImmutable $from, CarbonImmutable $to, ?int $branchId = null): array
+    public function build(CarbonImmutable $from, CarbonImmutable $to, ?int $branchId = null, bool $includeLegacy = true): array
     {
-        $saleIds = CompletedSales::query($from, $to, $branchId)->select('sales.id');
+        $saleIds = CompletedSales::query($from, $to, $branchId, $includeLegacy)->select('sales.id');
         $pieces = (int) SaleItem::whereIn('sale_id', $saleIds)->sum('quantity');
         $items = (int) SaleItem::whereIn('sale_id', $saleIds)->where('kind', CategoryKind::IceCream)->sum('quantity');
 

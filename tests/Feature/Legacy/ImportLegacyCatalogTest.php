@@ -14,60 +14,6 @@ use Illuminate\Support\Facades\File;
  * toppings (duplicates merged) and products. Reads a copy, read-only; idempotent.
  */
 
-/**
- * A legacy-like buza.db in storage/framework/testing (the legacy schema, without
- * its CHECKs so broken rows can be tested).
- *
- * @param  array{tamanos?: list<array>, precios_tam?: list<array>, toppings?: list<array>, config?: array<string, string>, ventas?: list<array>}  $data
- */
-function legacyDb(array $data = []): string
-{
-    $path = storage_path('framework/testing/legacy-'.bin2hex(random_bytes(4)).'.db');
-    File::ensureDirectoryExists(dirname($path));
-
-    $pdo = new PDO('sqlite:'.$path);
-    $pdo->exec('CREATE TABLE tamanos (id INTEGER PRIMARY KEY, nombre TEXT, precio_base REAL, orden INTEGER DEFAULT 0, activo INTEGER DEFAULT 1)');
-    $pdo->exec('CREATE TABLE precios_tam (id INTEGER PRIMARY KEY, tamano_id INTEGER, categoria TEXT, precio REAL, incluidos INTEGER DEFAULT 0)');
-    $pdo->exec('CREATE TABLE toppings (id INTEGER PRIMARY KEY, nombre TEXT, categoria TEXT, activo INTEGER DEFAULT 1)');
-    $pdo->exec('CREATE TABLE config (clave TEXT PRIMARY KEY, valor TEXT)');
-    $pdo->exec('CREATE TABLE ventas (id INTEGER PRIMARY KEY, tipo TEXT, tam TEXT)');
-
-    $data += [
-        'tamanos' => [
-            [1, 'Chico', 75, 1, 1],
-            [2, 'Grande', 80, 2, 1],
-        ],
-        'precios_tam' => [
-            [1, 'endulzados', 85, 2], [1, 'sanisimos', 95, 2], [1, 'combinados', 95, 2],
-            [2, 'endulzados', 105, 3], [2, 'sanisimos', 115, 2], [2, 'combinados', 115, 2],
-        ],
-        'toppings' => [
-            ['Sal', 'sanisimos', 1],
-            ['Kiwi', 'sanisimos', 1],
-            ['Mazapan', 'endulzados', 1],
-            ['Kiwi', 'endulzados', 1],
-            ['Arandano', 'sanisimos', 1],
-            ['Arandanos', 'endulzados', 1],
-        ],
-        'config' => ['ultimo_folio' => '10', 'extra_dul' => '10', 'extra_san' => '15'],
-        'ventas' => [['Natural', 'Chico'], ['Sabor', 'Grande'], ['Combinado', 'Chico']],
-    ];
-
-    $insert = fn (string $sql, array $rows) => array_map(fn ($row) => $pdo->prepare($sql)->execute($row), $rows);
-    $insert('INSERT INTO tamanos (id, nombre, precio_base, orden, activo) VALUES (?, ?, ?, ?, ?)', $data['tamanos']);
-    $insert('INSERT INTO precios_tam (tamano_id, categoria, precio, incluidos) VALUES (?, ?, ?, ?)', $data['precios_tam']);
-    $insert('INSERT INTO toppings (nombre, categoria, activo) VALUES (?, ?, ?)', $data['toppings']);
-    $insert('INSERT INTO config (clave, valor) VALUES (?, ?)', array_map(null, array_keys($data['config']), array_values($data['config'])));
-    $insert('INSERT INTO ventas (tipo, tam) VALUES (?, ?)', $data['ventas']);
-
-    return $path;
-}
-
-function importCatalog(string $path)
-{
-    return test()->artisan('buza:import-legacy-catalog', ['path' => $path, '--force' => true]);
-}
-
 afterEach(function () {
     File::delete(File::glob(storage_path('framework/testing/legacy-*.db')));
 });

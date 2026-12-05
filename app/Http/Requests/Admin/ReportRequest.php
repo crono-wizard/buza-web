@@ -19,6 +19,7 @@ class ReportRequest extends FormRequest
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
+            'include_legacy' => ['nullable', 'boolean'],
         ];
     }
 
@@ -53,5 +54,11 @@ class ReportRequest extends FormRequest
     public function branchId(): ?int
     {
         return $this->filled('branch_id') ? (int) $this->input('branch_id') : null;
+    }
+
+    /** REP-06 (P-45): "Incluir ventas legacy", on unless the form sends it off. */
+    public function includeLegacy(): bool
+    {
+        return ! $this->has('include_legacy') || $this->boolean('include_legacy');
     }
 }

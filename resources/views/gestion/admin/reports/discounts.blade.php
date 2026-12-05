@@ -7,7 +7,7 @@
 
     @include('gestion.admin.reports._tabs')
 
-    @include('gestion.admin._filters', ['action' => route('admin.reports.discounts')])
+    @include('gestion.admin._filters', ['action' => route('admin.reports.discounts'), 'includeLegacy' => $includeLegacy])
 
     <dl class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         @foreach ([

@@ -3,6 +3,7 @@
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 
 /*
  * P-42: the catalog categories migrations on a database with data of the
@@ -14,9 +15,17 @@ afterEach(function () {
     Artisan::call('migrate:fresh');
 });
 
+/** Migrations from the first one of P-42 on (later phases add more after it). */
+function stepsSinceCatalogCategories(): int
+{
+    return collect(File::files(database_path('migrations')))
+        ->filter(fn (SplFileInfo $file) => $file->getFilename() >= '2026_12_08_000000')
+        ->count();
+}
+
 it('moves the existing products and sale lines to Helados', function () {
     Artisan::call('migrate:fresh');
-    Artisan::call('migrate:rollback', ['--step' => 3]);
+    Artisan::call('migrate:rollback', ['--step' => stepsSinceCatalogCategories()]);
 
     $now = now();
     $branch = DB::table('branches')->insertGetId(['code' => 'PAD', 'name' => 'Pádel', 'slug' => 'padel', 'manual_folio_series' => 'PAD-M', 'ticket_paper_width' => 58, 'created_at' => $now, 'updated_at' => $now]);
@@ -58,6 +67,6 @@ it('moves the existing products and sale lines to Helados', function () {
 it('rolls back and migrates again', function () {
     Artisan::call('migrate:fresh');
 
-    expect(Artisan::call('migrate:rollback', ['--step' => 3]))->toBe(0)
+    expect(Artisan::call('migrate:rollback', ['--step' => stepsSinceCatalogCategories()]))->toBe(0)
         ->and(Artisan::call('migrate'))->toBe(0);
 });
