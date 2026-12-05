@@ -3,8 +3,8 @@
 namespace App\Services\Legacy;
 
 use App\Enums\ActivityAction;
-use App\Enums\CategoryKind;
 use App\Enums\Role;
+use App\Enums\SaleLineKind;
 use App\Enums\SaleStatus;
 use App\Models\Branch;
 use App\Models\Sale;
@@ -204,7 +204,7 @@ class LegacySalesImporter
             $toppings = $line['toppings'];
             unset($line['toppings']);
 
-            $item = SaleItem::create([...$line, 'sale_id' => $model->id, 'branch_id' => $branch->id, 'kind' => CategoryKind::IceCream]);
+            $item = SaleItem::create([...$line, 'sale_id' => $model->id, 'branch_id' => $branch->id, 'kind' => SaleLineKind::IceCream]);
 
             if ($toppings !== []) {
                 $item->toppings()->insert(array_map(fn (array $topping) => [...$topping, 'sale_item_id' => $item->id], $toppings));

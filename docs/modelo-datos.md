@@ -643,11 +643,11 @@ Folio manual: `CONCAT(manual_folio_series, '-', LPAD(n, 4, '0'))` (4 dígitos; s
 | sale_id | BIGINT UNSIGNED | no | FK `sales` `ON DELETE CASCADE` |
 | branch_id | BIGINT UNSIGNED | no | FK `branches`. Desnormalizado de la venta para reportes y para el futuro listener de inventario. |
 | line_number | TINYINT UNSIGNED | no | 1..n |
-| kind | VARCHAR(10) | no | `ice_cream` o `fixed` (P-42). Las líneas anteriores pasaron a `ice_cream`. |
-| category_id | BIGINT UNSIGNED | no | FK `product_categories` (sin borrado: las categorías se desactivan), índice. |
-| category_name | VARCHAR(60) | no | Snapshot ("Helados", "Panadería"…). |
-| product_id | BIGINT UNSIGNED | no | FK `products`. Se conserva para el inventario futuro (`SaleCompleted`). |
-| product_name | VARCHAR(80) | no | Snapshot |
+| kind | VARCHAR(10) | no | `ice_cream`, `fixed` (P-42) o `topping` (topping suelto, P-47). Enum `SaleLineKind`. Las líneas anteriores pasaron a `ice_cream`. |
+| category_id | BIGINT UNSIGNED | sí | FK `product_categories` (sin borrado: las categorías se desactivan), índice. Nulo solo en líneas `topping`. |
+| category_name | VARCHAR(60) | no | Snapshot ("Helados", "Panadería"…); "Toppings sueltos" en líneas `topping` (nombre reservado para categorías). |
+| product_id | BIGINT UNSIGNED | sí | FK `products`. Se conserva para el inventario futuro (`SaleCompleted`). Nulo solo en líneas `topping`. |
+| product_name | VARCHAR(80) | no | Snapshot; en líneas `topping`, el nombre congelado del topping. |
 | size_id | BIGINT UNSIGNED | sí | FK `sizes`. Nulo en líneas fijas. |
 | size_name | VARCHAR(40) | sí | Snapshot. Nulo en líneas fijas. |
 | topping_mode | VARCHAR(10) | sí | `CHECK (topping_mode IS NULL OR topping_mode IN ('none','sweet','healthy','mixed'))`. Nulo en líneas fijas. |
@@ -665,11 +665,15 @@ Folio manual: `CONCAT(manual_folio_series, '-', LPAD(n, 4, '0'))` (4 dígitos; s
 
 `UNIQUE(sale_id, line_number)`; `INDEX(branch_id, created_at)`; `INDEX(product_id)`; `INDEX(size_id)`.
 
-CHECKs de P-42 (la importación del historial legacy los cumple):
-- `sale_items_kind_check`: `kind IN ('ice_cream','fixed')`.
+CHECKs de P-42 y P-47 (la importación del historial legacy los cumple):
+- `sale_items_kind_check`: `kind IN ('ice_cream','fixed','topping')`.
+- `sale_items_product_check` (P-47): `kind = 'topping' OR (product_id IS NOT NULL AND category_id IS NOT NULL)`.
+- `sale_items_topping_check` (P-47): `kind <> 'topping' OR (product_id IS NULL AND category_id IS NULL AND size_id IS NULL AND size_name IS NULL AND topping_mode IS NULL AND included_toppings = 0 AND extras_total = 0)`.
 - `sale_items_ice_cream_check`: `kind <> 'ice_cream' OR (size_id IS NOT NULL AND size_name IS NOT NULL AND topping_mode IS NOT NULL AND quantity = 1)`.
 - `sale_items_fixed_check`: `kind <> 'fixed' OR (size_id IS NULL AND size_name IS NULL AND topping_mode IS NULL AND included_toppings = 0 AND extras_total = 0)`.
 - `sale_items_subtotal_check`: `subtotal = unit_price * quantity + extras_total`.
+
+Línea `topping` (P-47): cantidad 1–99, `unit_price` = precio de extra efectivo de la categoría en la sucursal, y **exactamente un** hijo `sale_item_toppings.kind = 'standalone'` con el topping y la categoría (regla entre dos tablas: la garantiza `CompleteSale`). La migración `2026_12_10_000000_add_standalone_topping_lines` solo cambia estructura; su reversión falla mientras existan líneas `topping`.
 
 #### `sale_item_toppings`
 | Columna | Tipo | Nulo | Notas |
@@ -679,8 +683,8 @@ CHECKs de P-42 (la importación del historial legacy los cumple):
 | topping_id | BIGINT UNSIGNED | sí | FK `toppings`. Obligatorio en ventas nuevas y manuales (cada extra cobrado tiene su topping, P-12). Nulo solo en ventas legacy cuyo nombre no se pudo mapear. |
 | topping_name | VARCHAR(80) | no | Snapshot |
 | topping_category_id | BIGINT UNSIGNED | no | FK `topping_categories`. Categoría con la que se eligió/cobró. |
-| kind | VARCHAR(10) | no | `CHECK (kind IN ('included','extra'))` |
-| unit_price | DECIMAL(10,2) | no | 0 para incluidos; precio efectivo del extra para extras. `CHECK (kind = 'extra' OR unit_price = 0)` |
+| kind | VARCHAR(10) | no | `CHECK (kind IN ('included','extra','standalone'))`. `standalone` = el topping de una línea `topping` (P-47); su cantidad es la de la línea. `CHECK (kind <> 'standalone' OR topping_id IS NOT NULL)`. |
+| unit_price | DECIMAL(10,2) | no | 0 para incluidos; precio efectivo del extra para extras y sueltos. `CHECK (kind IN ('extra','standalone') OR unit_price = 0)` |
 | created_at | DATETIME | no | |
 
 `INDEX(sale_item_id)`; `INDEX(topping_id)` (top toppings e inventario).

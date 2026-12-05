@@ -18,7 +18,8 @@ use Illuminate\Support\Collection;
  * Totals and breakdown of a session from its sales and movements (CAJ-04,
  * CAJ-05, CAJ-06): the live corte, the closing and every adjustment use it.
  * "Helados" counts ice creams only; fixed-price pieces are in the breakdown
- * by category (P-42). Voided sales do not add up; they are listed, marked "after close" when the
+ * by category (P-42); standalone toppings are counted apart ("standalone",
+ * P-47), not as ice creams nor products. Voided sales do not add up; they are listed, marked "after close" when the
  * session is closed and they are not in its original corte.
  * expected cash = opening float + cash sold − withdrawals − expenses.
  */
@@ -31,6 +32,7 @@ class CashSessionSummaryBuilder
         $completed = $sales->reject->isVoided();
         $items = $completed->flatMap->items;
         $iceCreams = $items->filter->isIceCream();
+        $standalone = $items->filter->isTopping();
         $movements = $session->movements()->with('user')->orderBy('id')->get();
 
         $sum = fn (Collection $rows, string $column) => $rows->reduce(fn (Money $total, $row) => $total->plus(Money::of($row->{$column})), Money::zero());
@@ -63,7 +65,11 @@ class CashSessionSummaryBuilder
             summary: [
                 // P-42: pieces per category (Helados and the fixed-price ones); sizes and modes are ice cream only.
                 'categories' => $this->groupItems($items, fn (SaleItem $item) => $item->category_name),
-                'products' => $this->groupItems($items, fn (SaleItem $item) => $item->product_name),
+                'products' => $this->groupItems($items->reject->isTopping(), fn (SaleItem $item) => $item->product_name),
+                'standalone' => [
+                    'count' => $standalone->sum('quantity'),
+                    'total' => $sum($standalone, 'total')->toDecimal(),
+                ],
                 'sizes' => $this->groupItems($iceCreams, fn (SaleItem $item) => $item->size_name),
                 'modes' => $this->groupItems($iceCreams, fn (SaleItem $item) => $item->topping_mode->label()),
                 'toppings' => $this->toppings($items),
@@ -104,23 +110,33 @@ class CashSessionSummaryBuilder
 
     /**
      * @param  Collection<int, SaleItem>  $items
-     * @return list<array{name: string, included: int, extra: int, extras_total: string}>
+     *                                            P-47: a standalone topping counts the quantity of its line.
+     * @return list<array{name: string, included: int, extra: int, standalone: int, extras_total: string, standalone_total: string}>
      */
     private function toppings(Collection $items): array
     {
+        $quantities = $items->pluck('quantity', 'id');
+
         return $items->flatMap->toppings
             ->groupBy('topping_name')
-            ->map(function (Collection $group, string $name) {
+            ->map(function (Collection $group, string $name) use ($quantities) {
                 $extras = $group->where('kind', ToppingKind::Extra);
+                $standalone = $group->where('kind', ToppingKind::Standalone);
+                $amount = fn (Collection $rows, bool $byQuantity) => $rows->reduce(
+                    fn (Money $total, SaleItemTopping $topping) => $total->plus(Money::of($topping->unit_price)->times($byQuantity ? $quantities[$topping->sale_item_id] : 1)),
+                    Money::zero(),
+                )->toDecimal();
 
                 return [
                     'name' => $name,
                     'included' => $group->where('kind', ToppingKind::Included)->count(),
                     'extra' => $extras->count(),
-                    'extras_total' => $extras->reduce(fn (Money $total, SaleItemTopping $topping) => $total->plus(Money::of($topping->unit_price)), Money::zero())->toDecimal(),
+                    'standalone' => (int) $standalone->sum(fn (SaleItemTopping $topping) => $quantities[$topping->sale_item_id]),
+                    'extras_total' => $amount($extras, false),
+                    'standalone_total' => $amount($standalone, true),
                 ];
             })
-            ->sortByDesc(fn (array $row) => $row['included'] + $row['extra'])->values()->all();
+            ->sortByDesc(fn (array $row) => $row['included'] + $row['extra'] + $row['standalone'])->values()->all();
     }
 
     /**

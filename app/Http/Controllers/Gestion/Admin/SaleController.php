@@ -38,7 +38,7 @@ class SaleController extends Controller
     public function show(Sale $anySale): View
     {
         return view('gestion.admin.sales.show', [
-            'sale' => $anySale->load(['items.toppings', 'user', 'voidedBy', 'cashSession', 'branch']),
+            'sale' => $anySale->load(['items.toppings.category', 'user', 'voidedBy', 'cashSession', 'branch']),
         ]);
     }
 

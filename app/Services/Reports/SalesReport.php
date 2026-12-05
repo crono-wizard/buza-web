@@ -3,7 +3,7 @@
 namespace App\Services\Reports;
 
 use App\Enums\CashMovementType;
-use App\Enums\CategoryKind;
+use App\Enums\SaleLineKind;
 use App\Models\CashMovement;
 use App\Models\Sale;
 use App\Models\SaleItem;
@@ -14,7 +14,8 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * REP-01 / REP-02: revenue per business day and the metrics of a period, for
- * one branch or all of them: orders, ice creams and other pieces apart (P-42),
+ * one branch or all of them: orders, ice creams, other pieces (P-42) and
+ * standalone toppings (P-47) apart,
  * pieces per category, average per order (net ÷ orders) and per ice cream
  * (net of the ice cream lines ÷ ice creams, as the legacy dashboard). Only completed sales add up;
  * amounts are summed by the database as DECIMAL and read as strings into Money.
@@ -53,8 +54,9 @@ class SalesReport
         $lines = SaleItem::whereIn('sale_id', $sales()->select('id'))->selectRaw(
             'COALESCE(SUM(extras_total), 0) AS extras,
              COALESCE(SUM(CASE WHEN kind = ? THEN total END), 0) AS ice_cream_net,
-             COALESCE(SUM(CASE WHEN kind = ? THEN quantity ELSE 0 END), 0) AS other_items',
-            [CategoryKind::IceCream->value, CategoryKind::Fixed->value],
+             COALESCE(SUM(CASE WHEN kind = ? THEN quantity ELSE 0 END), 0) AS other_items,
+             COALESCE(SUM(CASE WHEN kind = ? THEN quantity ELSE 0 END), 0) AS topping_items',
+            [SaleLineKind::IceCream->value, SaleLineKind::Fixed->value, SaleLineKind::Topping->value],
         )->toBase()->first();
 
         $categories = SaleItem::whereIn('sale_id', $sales()->select('id'))
@@ -85,6 +87,7 @@ class SalesReport
                 'sales' => $count,
                 'items' => $items,
                 'other_items' => (int) $lines->other_items,
+                'topping_items' => (int) $lines->topping_items,
                 'gross' => Money::of($totals->gross),
                 'discounts' => Money::of($totals->discounts),
                 'net' => $net,
