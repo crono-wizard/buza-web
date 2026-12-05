@@ -14,4 +14,13 @@ enum Role: string
             self::Staff => 'Staff',
         };
     }
+
+    /** AUT-07, P-44: minimum length of a new password. */
+    public function minPasswordLength(): int
+    {
+        return match ($this) {
+            self::Admin => 12,
+            self::Staff => 10,
+        };
+    }
 }

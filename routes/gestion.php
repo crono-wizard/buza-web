@@ -16,6 +16,7 @@ use App\Http\Controllers\Gestion\Admin\ProductController;
 use App\Http\Controllers\Gestion\Admin\ReportController;
 use App\Http\Controllers\Gestion\Admin\SaleController as AdminSaleController;
 use App\Http\Controllers\Gestion\Admin\SalePrintController as AdminSalePrintController;
+use App\Http\Controllers\Gestion\Admin\SecuritySettingsController;
 use App\Http\Controllers\Gestion\Admin\SizeController;
 use App\Http\Controllers\Gestion\Admin\TicketSettingsController;
 use App\Http\Controllers\Gestion\Admin\ToppingController;
@@ -165,6 +166,12 @@ Route::middleware(['auth', 'gestion.session', 'role:admin', 'mode:admin'])
         // Ticket texts and fiscal data (TIC-01, P-18).
         Route::get('ajustes/ticket', [TicketSettingsController::class, 'edit'])->name('settings.ticket.edit');
         Route::put('ajustes/ticket', [TicketSettingsController::class, 'update'])->name('settings.ticket.update');
+
+        // Two-factor for admins, required or optional (AUT-03, P-44): recent password confirmation.
+        Route::middleware('password.confirm')->group(function () {
+            Route::get('ajustes/seguridad', [SecuritySettingsController::class, 'edit'])->name('settings.security.edit');
+            Route::put('ajustes/seguridad', [SecuritySettingsController::class, 'update'])->name('settings.security.update');
+        });
 
         // Reports (REP-03, REP-05, REP-07). REP-01/02 is the panel; REP-04 is cajas.
         Route::get('reportes', [ReportController::class, 'index'])->name('reports.index');

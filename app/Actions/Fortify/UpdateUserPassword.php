@@ -32,7 +32,7 @@ class UpdateUserPassword implements UpdatesUserPasswords
         // Default error bag: the change password screen is a single form.
         Validator::make($input, [
             'current_password' => ['required', 'string', 'current_password:web'],
-            'password' => [...$this->passwordRules(), 'different:current_password'],
+            'password' => [...$this->passwordRules($user->role), 'different:current_password'],
         ])->validate();
 
         // AUT-08: changing the password fulfils the temporary password requirement.

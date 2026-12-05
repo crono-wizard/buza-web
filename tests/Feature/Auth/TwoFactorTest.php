@@ -6,7 +6,8 @@ use App\Models\User;
 use Laravel\Fortify\Fortify;
 
 /*
- * AUT-03: TOTP two-factor, mandatory for admin and optional for staff.
+ * AUT-03: TOTP two-factor, optional for staff; for admins it depends on the
+ * security setting (P-44, SecuritySettingsTest covers it off).
  */
 
 beforeEach(function () {
@@ -18,7 +19,9 @@ function decryptedSecret(User $user): string
     return Fortify::currentEncrypter()->decrypt($user->fresh()->two_factor_secret);
 }
 
-describe('mandatory for admins', function () {
+describe('mandatory for admins when the setting requires it (P-44)', function () {
+    beforeEach(fn () => requireAdminTwoFactor());
+
     it('redirects an admin without two-factor to the setup screen', function () {
         $this->actingAs(User::factory()->admin()->create())
             ->get(gestion('/'))
@@ -84,6 +87,8 @@ describe('setup', function () {
     });
 
     it('shows the activate button when two-factor is off', function () {
+        requireAdminTwoFactor();
+
         actingWithConfirmedPassword(User::factory()->admin()->create())
             ->get(gestion('/seguridad/2fa'))
             ->assertOk()
@@ -139,6 +144,7 @@ describe('setup', function () {
     });
 
     it('rejects an invalid TOTP code on confirmation', function () {
+        requireAdminTwoFactor();
         $admin = User::factory()->admin()->create();
         actingWithConfirmedPassword($admin)->post(gestion('/user/two-factor-authentication'));
 
@@ -188,7 +194,8 @@ describe('recovery codes', function () {
 });
 
 describe('disabling', function () {
-    it('does not let an admin disable their two-factor', function () {
+    it('does not let an admin disable their two-factor when the setting requires it', function () {
+        requireAdminTwoFactor();
         $admin = User::factory()->admin()->withTwoFactor()->create();
 
         actingWithConfirmedPassword($admin)
