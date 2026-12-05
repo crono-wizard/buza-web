@@ -22,6 +22,7 @@ beforeEach(function () {
 });
 
 it('removes two-factor, closes sessions and logs two_factor_reset', function () {
+    requireAdminTwoFactor();
     sessionRowFor($this->admin);
     $rememberToken = $this->admin->remember_token;
 
@@ -47,7 +48,9 @@ it('removes two-factor, closes sessions and logs two_factor_reset', function () 
         ->user_agent->toBe('consola: buza:reset-2fa');
 });
 
-it('sends the admin back to the two-factor setup at the next login', function () {
+it('sends the admin back to the two-factor setup at the next login when the setting requires it', function () {
+    requireAdminTwoFactor();
+
     $this->artisan('buza:reset-2fa', ['username' => 'duena'])
         ->expectsConfirmation(RESET_QUESTION, 'yes')
         ->assertSuccessful();
@@ -55,6 +58,18 @@ it('sends the admin back to the two-factor setup at the next login', function ()
     $this->post(gestion('/login'), ['username' => 'duena', 'password' => 'contrasena-segura'])
         ->assertRedirect('/');
     $this->get(gestion('/'))->assertRedirect(gestion('/seguridad/2fa'));
+});
+
+// P-44: with the setting off (default) the admin goes straight in, without the challenge.
+it('lets the admin in without two-factor after the reset when the setting does not require it', function () {
+    $this->artisan('buza:reset-2fa', ['username' => 'duena'])
+        ->expectsConfirmation(RESET_QUESTION, 'yes')
+        ->doesntExpectOutputToContain('deberá configurar la verificación en dos pasos')
+        ->assertSuccessful();
+
+    $this->post(gestion('/login'), ['username' => 'duena', 'password' => 'contrasena-segura'])
+        ->assertRedirect('/');
+    $this->get(gestion('/'))->assertOk();
 });
 
 it('sets a temporary password with --temp-password', function () {

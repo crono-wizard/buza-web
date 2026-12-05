@@ -47,6 +47,7 @@ enum ActivityAction: string
 
     case PosSettingsUpdated = 'settings.pos_updated';
     case TicketSettingsUpdated = 'settings.ticket_updated';
+    case SecuritySettingsUpdated = 'settings.security_updated';
 
     case CashSessionOpened = 'cash_session.opened';
     case CashSessionClosed = 'cash_session.closed';
@@ -116,6 +117,7 @@ enum ActivityAction: string
             self::BasePriceApplied => 'Precio base aplicado a todas',
             self::PosSettingsUpdated => 'Ajustes del punto de venta',
             self::TicketSettingsUpdated => 'Ajustes del ticket',
+            self::SecuritySettingsUpdated => 'Ajustes de seguridad',
             self::CashSessionOpened => 'Caja abierta',
             self::CashSessionClosed => 'Caja cerrada',
             self::CashSessionReopened => 'Caja reabierta',

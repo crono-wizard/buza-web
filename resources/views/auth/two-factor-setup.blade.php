@@ -5,7 +5,7 @@
 @section('content')
     <x-auth-card title="Verificación en dos pasos">
         @if ($state === 'inactive')
-            @if ($user->isAdmin())
+            @if ($mandatory)
                 <p class="mb-5 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
                     Los administradores deben activar la verificación en dos pasos antes de continuar.
                 </p>
@@ -140,7 +140,7 @@
         @endif
 
         <div class="mt-6 text-center">
-            @if ($user->isAdmin() && $state !== 'active')
+            @if ($mandatory && $state !== 'active')
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf
                     <button type="submit" class="px-4 py-3 text-base font-medium text-slate-600 underline hover:text-slate-900">

@@ -6,6 +6,7 @@ use App\Actions\Fortify\PasswordValidationRules;
 use App\Actions\Users\CreateUser;
 use App\Enums\Role;
 use App\Models\User;
+use App\Services\Settings\Settings;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -27,7 +28,7 @@ class CreateAdmin extends Command
 
     protected $description = 'Crea un usuario administrador';
 
-    public function handle(CreateUser $createUser): int
+    public function handle(CreateUser $createUser, Settings $settings): int
     {
         $input = [
             'username' => mb_strtolower(trim((string) $this->argument('username'))),
@@ -45,10 +46,10 @@ class CreateAdmin extends Command
             return $this->failWith($validator->errors()->all());
         }
 
-        $input['password'] = (string) $this->secret('Contraseña (mínimo 10 caracteres)');
+        $input['password'] = (string) $this->secret('Contraseña (mínimo '.Role::Admin->minPasswordLength().' caracteres)');
         $input['password_confirmation'] = (string) $this->secret('Repite la contraseña');
 
-        $validator = Validator::make($input, ['password' => $this->passwordRules()]);
+        $validator = Validator::make($input, ['password' => $this->passwordRules(Role::Admin)]);
 
         if ($validator->fails()) {
             return $this->failWith($validator->errors()->all());
@@ -57,7 +58,10 @@ class CreateAdmin extends Command
         $user = $createUser->handle($input, Role::Admin, $input['password'], mustChangePassword: false);
 
         $this->info("Administrador {$user->username} creado.");
-        $this->line('Al iniciar sesión deberá configurar la verificación en dos pasos antes de continuar.');
+        // P-44: only when the security setting requires two-factor from admins.
+        if ($settings->requireAdminTwoFactor()) {
+            $this->line('Al iniciar sesión deberá configurar la verificación en dos pasos antes de continuar.');
+        }
 
         return self::SUCCESS;
     }

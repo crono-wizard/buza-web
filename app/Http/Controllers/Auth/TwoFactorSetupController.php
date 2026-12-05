@@ -4,14 +4,15 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Services\Auth\TrustedDevices;
+use App\Services\Settings\Settings;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 use Laravel\Fortify\Fortify;
 
 /**
  * Security screen for two-factor authentication (AUT-03): enable, confirm with
- * a TOTP code, regenerate recovery codes, revoke trusted devices (P-29) and,
- * for staff only, disable.
+ * a TOTP code, regenerate recovery codes, revoke trusted devices (P-29) and
+ * disable (staff always; admins only when the setting does not require it, P-44).
  */
 class TwoFactorSetupController extends Controller
 {
@@ -21,7 +22,7 @@ class TwoFactorSetupController extends Controller
         Fortify::RECOVERY_CODES_GENERATED,
     ];
 
-    public function __invoke(Request $request, TrustedDevices $trustedDevices): View
+    public function __invoke(Request $request, TrustedDevices $trustedDevices, Settings $settings): View
     {
         $user = $request->user();
 
@@ -44,6 +45,8 @@ class TwoFactorSetupController extends Controller
                 ? $user->recoveryCodes()
                 : [],
             'canDisable' => $user->can('disable-own-two-factor'),
+            // P-44: the admin must set it up before continuing.
+            'mandatory' => $user->isAdmin() && $settings->requireAdminTwoFactor(),
             // P-29: valid trusted devices, this browser's one marked in the list.
             'trustedDevices' => $state === 'active'
                 ? $user->trustedDevices()->valid()->latest('last_used_at')->latest('id')->get()

@@ -3,6 +3,7 @@
 @section('title', 'Cambiar contraseña · BUZA Gestión')
 
 @section('content')
+    @php($minLength = auth()->user()->role->minPasswordLength())
     <x-auth-card title="Cambiar contraseña">
         @if (auth()->user()->must_change_password)
             <p class="mb-5 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -18,8 +19,8 @@
                 autocomplete="current-password" required autofocus />
 
             <x-form.input name="password" label="Contraseña nueva" type="password"
-                autocomplete="new-password" minlength="10" required />
-            <p class="-mt-3 text-sm text-slate-600">Mínimo 10 caracteres.</p>
+                autocomplete="new-password" :minlength="$minLength" required />
+            <p class="-mt-3 text-sm text-slate-600">Mínimo {{ $minLength }} caracteres.</p>
 
             <x-form.input name="password_confirmation" label="Confirmar contraseña nueva" type="password"
                 autocomplete="new-password" required />

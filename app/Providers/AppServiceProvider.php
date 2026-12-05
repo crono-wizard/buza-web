@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\Branches\BranchContext;
 use App\Services\CashSessions\CashSessionScope;
 use App\Services\CashSessions\PerBranchDailyScope;
+use App\Services\Settings\Settings;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
@@ -71,8 +72,9 @@ class AppServiceProvider extends ServiceProvider
         // @money($sale->total): "$1,085.00" (escaped).
         Blade::directive('money', fn (string $expression) => "<?php echo e(\\App\\Services\\Pricing\\Money::display({$expression})); ?>");
 
-        // AUT-03: two-factor is mandatory for admins, optional for staff.
-        Gate::define('disable-own-two-factor', fn (User $user) => ! $user->isAdmin());
+        // AUT-03, P-44: an admin can turn off their own two-factor only when the
+        // security setting does not require it; staff always can.
+        Gate::define('disable-own-two-factor', fn (User $user) => ! $user->isAdmin() || ! app(Settings::class)->requireAdminTwoFactor());
 
         // Error pages: management layout only on the management domain; any other
         // host (site, www, bare IP) gets the site layout, which never links to it.
