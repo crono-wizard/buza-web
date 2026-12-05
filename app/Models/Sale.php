@@ -8,6 +8,7 @@ use App\Enums\SaleStatus;
 use App\Models\Concerns\BelongsToBranch;
 use App\Models\Scopes\BranchScope;
 use App\Services\Pricing\Money;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -43,6 +44,20 @@ class Sale extends Model
             'cash_received' => 'decimal:2',
             'status' => SaleStatus::class,
         ];
+    }
+
+    /** MIG-04, P-45: imported from the legacy system; read only (never voided nor reprinted). */
+    public function isLegacy(): bool
+    {
+        return (bool) $this->is_legacy;
+    }
+
+    /**
+     * @param  Builder<Sale>  $query
+     */
+    public function scopeNotLegacy(Builder $query): void
+    {
+        $query->where('sales.is_legacy', false);
     }
 
     public function isVoided(): bool

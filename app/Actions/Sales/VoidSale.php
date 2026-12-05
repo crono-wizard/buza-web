@@ -36,6 +36,11 @@ class VoidSale
     {
         $reason = trim($reason);
 
+        // P-45: a legacy sale is history: it has no cash session and is never voided.
+        if ($sale->isLegacy()) {
+            throw ValidationException::withMessages(['void_reason' => 'Una venta del sistema anterior no se puede anular.']);
+        }
+
         if ($reason === '') {
             throw ValidationException::withMessages(['void_reason' => 'Escribe el motivo de la anulación.']);
         }

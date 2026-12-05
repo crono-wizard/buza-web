@@ -7,6 +7,9 @@
                 @if ($sale->isVoided())
                     <span class="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-sm font-semibold text-red-800">Anulada</span>
                 @endif
+                @if ($sale->isLegacy())
+                    <span class="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-sm font-semibold text-slate-700">Legacy</span>
+                @endif
             </h2>
             <p class="mt-1 text-sm text-slate-600">
                 {{ $sale->sold_at->format('d/m/Y H:i') }} · Atendió {{ $sale->user->name }}

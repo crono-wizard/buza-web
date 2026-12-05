@@ -33,7 +33,7 @@ it('exports the completed sales of all branches, one row per sale, with a BOM fo
         ->and($response->headers->get('Content-Type'))->toBe('text/csv; charset=UTF-8')
         ->and($response->headers->get('Content-Disposition'))->toContain("ventas-todas-{$this->today}-a-{$this->today}.csv")
         ->and($rows[0])->toBe(['Fecha', 'Hora', 'Sucursal', 'Folio', 'Atendió', 'Helados', 'Otras piezas', 'Detalle', 'Subtotal', 'Descuento',
-            'Tipo de descuento', 'Motivo del descuento', 'Total', 'Pago', 'Efectivo', 'Tarjeta', 'Manual'])
+            'Tipo de descuento', 'Motivo del descuento', 'Total', 'Pago', 'Efectivo', 'Tarjeta', 'Manual', 'Legacy'])
         ->and(count($rows))->toBe(5)
         ->and(array_column($rows, 3))->not->toContain($this->sales->d->folio);
 
@@ -41,7 +41,7 @@ it('exports the completed sales of all branches, one row per sale, with a BOM fo
     expect($c)->toBe([
         $this->today, $this->sales->c->sold_at->format('H:i'), 'Pádel', $this->sales->c->folio, 'Cajera Ana', '2', '0',
         'Natural Grande Sanísimos: Granola, Fresa; extra: Granola | Natural Grande Sin toppings',
-        '210.00', '10.00', 'Monto', 'Cumpleaños', '200.00', 'Efectivo', '200.00', '0.00', 'No',
+        '210.00', '10.00', 'Monto', 'Cumpleaños', '200.00', 'Efectivo', '200.00', '0.00', 'No', 'No',
     ]);
 
     $b = collect($rows)->firstWhere(3, $this->sales->b->folio);
@@ -56,9 +56,9 @@ it('exports the summary per day, also days without sales', function () {
 
     expect($response->headers->get('Content-Disposition'))->toContain("dias-todas-{$yesterday}-a-{$this->today}.csv")
         ->and($rows)->toBe([
-            ['Fecha', 'Sucursal', 'Órdenes', 'Helados', 'Otras piezas', 'Bruto', 'Descuentos', 'Neto', 'Efectivo', 'Tarjeta', 'Extras'],
-            [$yesterday, 'Todas', '0', '0', '0', '0.00', '0.00', '0.00', '0.00', '0.00', '0.00'],
-            [$this->today, 'Todas', '4', '5', '0', '520.00', '15.00', '505.00', '390.00', '115.00', '25.00'],
+            ['Fecha', 'Sucursal', 'Órdenes', 'Helados', 'Otras piezas', 'Bruto', 'Descuentos', 'Neto', 'Efectivo', 'Tarjeta', 'Extras', 'Órdenes legacy'],
+            [$yesterday, 'Todas', '0', '0', '0', '0.00', '0.00', '0.00', '0.00', '0.00', '0.00', '0'],
+            [$this->today, 'Todas', '4', '5', '0', '520.00', '15.00', '505.00', '390.00', '115.00', '25.00', '0'],
         ]);
 });
 
@@ -70,7 +70,7 @@ it('filters by branch', function () {
 
     expect($response->headers->get('Content-Disposition'))->toContain('ventas-ref-')
         ->and(array_column(array_slice($rows, 1), 3))->toBe([$this->sales->e->folio])
-        ->and($days[1])->toBe([$this->today, 'Reforma', '1', '1', '0', '115.00', '5.00', '110.00', '110.00', '0.00', '0.00']);
+        ->and($days[1])->toBe([$this->today, 'Reforma', '1', '1', '0', '115.00', '5.00', '110.00', '110.00', '0.00', '0.00', '0']);
 });
 
 it('escapes text that a spreadsheet would run as a formula, and only text', function () {

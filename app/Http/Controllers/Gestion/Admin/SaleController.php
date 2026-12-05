@@ -24,11 +24,13 @@ class SaleController extends Controller
                 ->with(['branch', 'user'])
                 ->whereBetween('business_date', [$request->from()->toDateString(), $request->to()->toDateString()])
                 ->when($request->branchId(), fn ($query, $id) => $query->where('branch_id', $id))
+                ->unless($request->includeLegacy(), fn ($query) => $query->notLegacy())
                 ->latest('sold_at')->latest('id')
                 ->paginate(50)->withQueryString(),
             'from' => $request->from(),
             'to' => $request->to(),
             'branchId' => $request->branchId(),
+            'includeLegacy' => $request->includeLegacy(),
             'branches' => Branch::ordered()->get(['id', 'name']),
         ]);
     }

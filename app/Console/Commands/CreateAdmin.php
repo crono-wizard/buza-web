@@ -42,6 +42,11 @@ class CreateAdmin extends Command
             'email' => ['nullable', 'email', 'max:150', Rule::unique('users', 'email')],
         ]);
 
+        // P-45: legacy.* is reserved for the users of the legacy import.
+        if (User::isLegacyUsername($input['username'])) {
+            return $this->failWith(['Los usuarios que empiezan con "legacy." están reservados para el historial del sistema anterior.']);
+        }
+
         if ($validator->fails()) {
             return $this->failWith($validator->errors()->all());
         }

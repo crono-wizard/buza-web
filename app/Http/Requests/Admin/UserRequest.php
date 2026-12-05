@@ -67,6 +67,12 @@ class UserRequest extends FormRequest
                 if ($this->editedUser()?->is($this->user()) && $this->input('role') !== Role::Admin->value) {
                     $validator->errors()->add('role', 'No puedes quitarte el rol de administrador.');
                 }
+
+                // P-45: legacy.* is reserved for the users of the legacy import (kept when editing one).
+                $username = (string) $this->input('username');
+                if (User::isLegacyUsername($username) && $this->editedUser()?->username !== $username) {
+                    $validator->errors()->add('username', 'Los usuarios que empiezan con "legacy." están reservados para el historial del sistema anterior.');
+                }
             },
         ];
     }
