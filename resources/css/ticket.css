@@ -53,6 +53,11 @@ body {
     gap: 1ch;
 }
 
+.ticket__row > span:first-child {
+    /* A long label (P-47: "2 x Cereal de arroz inflado…") wraps instead of pushing the amount out. */
+    min-width: 0;
+}
+
 .ticket__row > span:last-child {
     flex-shrink: 0;
 }

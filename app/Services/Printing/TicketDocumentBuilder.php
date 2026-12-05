@@ -74,11 +74,17 @@ class TicketDocumentBuilder
 
         $blocks = [B::row('CAJA  '.$sale->folio, $sale->sold_at->format('H:i'), true), ...$this->voidedLegend($sale), B::separator()];
 
-        foreach ($sale->items->groupBy(fn (SaleItem $item) => $item->isIceCream() ? "{$item->size_name} {$item->product_name}" : $item->product_name) as $name => $items) {
+        // Ice creams by size and product, fixed products and standalone toppings (P-47) each apart.
+        foreach ($sale->items->groupBy(fn (SaleItem $item) => match (true) {
+            $item->isIceCream() => "{$item->size_name} {$item->product_name}",
+            $item->isTopping() => $item->standaloneLabel(),
+            default => $item->product_name,
+        }) as $name => $items) {
             $blocks[] = B::text($items->sum('quantity')."x {$name}");
         }
 
-        $toppings = $sale->items->flatMap->toppings;
+        // Toppings of the ice creams only: a standalone topping is its own line above.
+        $toppings = $sale->items->flatMap->toppings->where('kind', '!==', ToppingKind::Standalone);
         if ($toppings->isNotEmpty()) {
             $blocks[] = B::text('Toppings: '.$toppings->count());
         }
@@ -145,8 +151,11 @@ class TicketDocumentBuilder
      */
     private function itemBlocks(SaleItem $item, int $number): array
     {
-        if (! $item->isIceCream()) {
-            return $this->fixedItemBlocks($item, $number);
+        if ($item->isFixed()) {
+            return $this->quantityItemBlocks($item, $number, $item->product_name);
+        }
+        if ($item->isTopping()) {
+            return $this->quantityItemBlocks($item, $number, $item->standaloneLabel());
         }
 
         $quantity = $item->quantity > 1 ? "{$item->quantity}x " : '';
@@ -168,14 +177,15 @@ class TicketDocumentBuilder
     }
 
     /**
-     * A fixed-price product (P-42): "2 x Brownie" with the line total, and the
-     * unit price below when there is more than one piece.
+     * A line sold by quantity: a fixed-price product (P-42, "2 x Brownie") or a
+     * standalone topping (P-47, "2 x Kiwi (extra endulzado)"), with the line
+     * total, and the unit price below when there is more than one piece.
      *
      * @return list<B>
      */
-    private function fixedItemBlocks(SaleItem $item, int $number): array
+    private function quantityItemBlocks(SaleItem $item, int $number, string $name): array
     {
-        $blocks = [B::row("{$number}. {$item->quantity} x {$item->product_name}", Money::display($item->subtotal), true)];
+        $blocks = [B::row("{$number}. {$item->quantity} x {$name}", Money::display($item->subtotal), true)];
 
         if ($item->quantity > 1) {
             $blocks[] = B::text('   '.Money::display($item->unit_price).' c/u');

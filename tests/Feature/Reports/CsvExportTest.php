@@ -32,21 +32,21 @@ it('exports the completed sales of all branches, one row per sale, with a BOM fo
     expect(substr($body, 0, 3))->toBe("\xEF\xBB\xBF")
         ->and($response->headers->get('Content-Type'))->toBe('text/csv; charset=UTF-8')
         ->and($response->headers->get('Content-Disposition'))->toContain("ventas-todas-{$this->today}-a-{$this->today}.csv")
-        ->and($rows[0])->toBe(['Fecha', 'Hora', 'Sucursal', 'Folio', 'Atendió', 'Helados', 'Otras piezas', 'Detalle', 'Subtotal', 'Descuento',
+        ->and($rows[0])->toBe(['Fecha', 'Hora', 'Sucursal', 'Folio', 'Atendió', 'Helados', 'Otras piezas', 'Toppings sueltos', 'Detalle', 'Subtotal', 'Descuento',
             'Tipo de descuento', 'Motivo del descuento', 'Total', 'Pago', 'Efectivo', 'Tarjeta', 'Manual', 'Legacy'])
         ->and(count($rows))->toBe(5)
         ->and(array_column($rows, 3))->not->toContain($this->sales->d->folio);
 
     $c = collect($rows)->firstWhere(3, $this->sales->c->folio);
     expect($c)->toBe([
-        $this->today, $this->sales->c->sold_at->format('H:i'), 'Pádel', $this->sales->c->folio, 'Cajera Ana', '2', '0',
+        $this->today, $this->sales->c->sold_at->format('H:i'), 'Pádel', $this->sales->c->folio, 'Cajera Ana', '2', '0', '0',
         'Natural Grande Sanísimos: Granola, Fresa; extra: Granola | Natural Grande Sin toppings',
         '210.00', '10.00', 'Monto', 'Cumpleaños', '200.00', 'Efectivo', '200.00', '0.00', 'No', 'No',
     ]);
 
     $b = collect($rows)->firstWhere(3, $this->sales->b->folio);
-    expect($b[7])->toBe('Natural Grande Endulzados: Nuez, Fresa; extra: Nuez')
-        ->and([$b[12], $b[13], $b[14], $b[15]])->toBe(['115.00', 'Tarjeta', '0.00', '115.00']);
+    expect($b[8])->toBe('Natural Grande Endulzados: Nuez, Fresa; extra: Nuez')
+        ->and([$b[13], $b[14], $b[15], $b[16]])->toBe(['115.00', 'Tarjeta', '0.00', '115.00']);
 });
 
 it('exports the summary per day, also days without sales', function () {
@@ -56,9 +56,9 @@ it('exports the summary per day, also days without sales', function () {
 
     expect($response->headers->get('Content-Disposition'))->toContain("dias-todas-{$yesterday}-a-{$this->today}.csv")
         ->and($rows)->toBe([
-            ['Fecha', 'Sucursal', 'Órdenes', 'Helados', 'Otras piezas', 'Bruto', 'Descuentos', 'Neto', 'Efectivo', 'Tarjeta', 'Extras', 'Órdenes legacy'],
-            [$yesterday, 'Todas', '0', '0', '0', '0.00', '0.00', '0.00', '0.00', '0.00', '0.00', '0'],
-            [$this->today, 'Todas', '4', '5', '0', '520.00', '15.00', '505.00', '390.00', '115.00', '25.00', '0'],
+            ['Fecha', 'Sucursal', 'Órdenes', 'Helados', 'Otras piezas', 'Toppings sueltos', 'Bruto', 'Descuentos', 'Neto', 'Efectivo', 'Tarjeta', 'Extras', 'Órdenes legacy'],
+            [$yesterday, 'Todas', '0', '0', '0', '0', '0.00', '0.00', '0.00', '0.00', '0.00', '0.00', '0'],
+            [$this->today, 'Todas', '4', '5', '0', '0', '520.00', '15.00', '505.00', '390.00', '115.00', '25.00', '0'],
         ]);
 });
 
@@ -70,7 +70,7 @@ it('filters by branch', function () {
 
     expect($response->headers->get('Content-Disposition'))->toContain('ventas-ref-')
         ->and(array_column(array_slice($rows, 1), 3))->toBe([$this->sales->e->folio])
-        ->and($days[1])->toBe([$this->today, 'Reforma', '1', '1', '0', '115.00', '5.00', '110.00', '110.00', '0.00', '0.00', '0']);
+        ->and($days[1])->toBe([$this->today, 'Reforma', '1', '1', '0', '0', '115.00', '5.00', '110.00', '110.00', '0.00', '0.00', '0']);
 });
 
 it('escapes text that a spreadsheet would run as a formula, and only text', function () {
@@ -89,10 +89,10 @@ it('escapes text that a spreadsheet would run as a formula, and only text', func
     [, , $rows] = downloadCsv(['tipo' => 'ventas', 'from' => $this->today, 'to' => $this->today]);
     $c = collect($rows)->firstWhere(3, $this->sales->c->folio);
 
-    expect($c[11])->toBe("'=HYPERLINK(\"http://x\",\"y\")")
+    expect($c[12])->toBe("'=HYPERLINK(\"http://x\",\"y\")")
         ->and($c[4])->toBe("'-Ana")
         // Numeric cells are never escaped (amounts cannot be negative: CHECK in sales).
-        ->and([$c[5], $c[8], $c[9], $c[12]])->toBe(['2', '210.00', '10.00', '200.00']);
+        ->and([$c[5], $c[9], $c[10], $c[13]])->toBe(['2', '210.00', '10.00', '200.00']);
 });
 
 it('streams a year of sales without missing any', function () {

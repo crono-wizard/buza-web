@@ -2,6 +2,7 @@
 
 namespace App\Data;
 
+use App\Enums\SaleLineKind;
 use App\Services\Pricing\Money;
 
 /**
@@ -16,10 +17,15 @@ final readonly class CalculatedLine
         public Money $discount,
     ) {}
 
-    /** An ice cream (counted in "Helados"), not a fixed-price product. */
+    public function kind(): SaleLineKind
+    {
+        return $this->quote instanceof PriceQuote ? SaleLineKind::IceCream : $this->quote->kind;
+    }
+
+    /** An ice cream (counted in "Helados"), not a fixed-price product nor a standalone topping. */
     public function isIceCream(): bool
     {
-        return $this->quote instanceof PriceQuote;
+        return $this->kind() === SaleLineKind::IceCream;
     }
 
     public function total(): Money

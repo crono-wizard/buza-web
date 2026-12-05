@@ -7,7 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * A topping of a line: included (price 0) or extra (charged, P-12).
+ * A topping of a line: included (price 0), extra (charged, P-12) or the
+ * topping of a standalone topping line (P-47, price = its extra price).
  */
 class SaleItemTopping extends Model
 {
@@ -21,6 +22,14 @@ class SaleItemTopping extends Model
             'kind' => ToppingKind::class,
             'unit_price' => 'decimal:2',
         ];
+    }
+
+    /**
+     * @return BelongsTo<SaleItem, $this>
+     */
+    public function item(): BelongsTo
+    {
+        return $this->belongsTo(SaleItem::class, 'sale_item_id');
     }
 
     /**

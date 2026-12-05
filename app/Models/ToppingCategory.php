@@ -34,6 +34,12 @@ class ToppingCategory extends Model
         return Money::of($this->extra_price);
     }
 
+    /** "extra endulzado" / "extra sanísimo": one extra of this category (P-47 ticket and reports). */
+    public function extraLabel(): string
+    {
+        return 'extra '.preg_replace('/s$/u', '', mb_strtolower($this->name));
+    }
+
     /**
      * @return BelongsToMany<Topping, $this>
      */

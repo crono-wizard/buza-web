@@ -9,8 +9,8 @@ use App\Data\PricedLine;
 use App\Data\PriceQuote;
 use App\Data\SaleInput;
 use App\Enums\ActivityAction;
-use App\Enums\CategoryKind;
 use App\Enums\DiscountType;
+use App\Enums\SaleLineKind;
 use App\Enums\SaleStatus;
 use App\Enums\ToppingKind;
 use App\Events\SaleCompleted;
@@ -30,6 +30,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use LogicException;
 
 /**
  * POS-05..09: the server prices the order again from the catalog, applies the
@@ -162,11 +163,12 @@ class CompleteSale
             'sale_id' => $sale->id,
             'branch_id' => $sale->branch_id,
             'line_number' => $number,
-            'kind' => $line->isIceCream() ? CategoryKind::IceCream : CategoryKind::Fixed,
-            'category_id' => $line->category->id,
-            'category_name' => $line->category->name,
-            'product_id' => $line->product->id,
-            'product_name' => $line->product->name,
+            'kind' => $line->kind(),
+            // P-47: a standalone topping has no product nor product category; its frozen names are the topping's and "Toppings sueltos".
+            'category_id' => $line->category?->id,
+            'category_name' => $line->category?->name ?? SaleItem::STANDALONE_CATEGORY_NAME,
+            'product_id' => $line->product?->id,
+            'product_name' => $line->product?->name ?? $line->standalone['topping']->name,
             'size_id' => $line->size?->id,
             'size_name' => $line->size?->name,
             'topping_mode' => $line->quote instanceof PriceQuote ? $line->quote->mode : null,
@@ -197,8 +199,39 @@ class CompleteSale
             }
         }
 
+        if ($line->standalone !== null) {
+            $rows[] = [
+                'sale_item_id' => $item->id,
+                'topping_id' => $line->standalone['topping']->id,
+                'topping_name' => $line->standalone['topping']->name,
+                'topping_category_id' => $line->standalone['category']->id,
+                'kind' => ToppingKind::Standalone->value,
+                'unit_price' => $line->quote->unitPrice->toDecimal(),
+                'created_at' => $now,
+            ];
+        }
+
+        $this->ensureOneStandalone($line, $rows);
+
         if ($rows !== []) {
             $item->toppings()->insert($rows);
+        }
+    }
+
+    /**
+     * P-47 (spans two tables, so not a CHECK): a standalone topping line has
+     * exactly one "standalone" child and no other toppings; any other line has
+     * none. A violation is a bug: the whole sale is rolled back.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private function ensureOneStandalone(PricedLine $line, array $rows): void
+    {
+        $standalone = count(array_filter($rows, fn (array $row) => $row['kind'] === ToppingKind::Standalone->value));
+        $valid = $line->kind() === SaleLineKind::Topping ? $standalone === 1 && count($rows) === 1 : $standalone === 0;
+
+        if (! $valid) {
+            throw new LogicException('Una línea de topping suelto lleva exactamente un topping "standalone", y ninguna otra línea lo lleva.');
         }
     }
 

@@ -1,6 +1,7 @@
 /**
  * Punto de venta (POS-02..12): pestañas por categoría (Helados se arma por
- * tamaño y toppings; las demás agregan productos de precio fijo con cantidad),
+ * tamaño y toppings; las demás agregan productos de precio fijo con cantidad;
+ * "Toppings" vende toppings sueltos al precio de extra de su categoría, P-47),
  * desglose en vivo con los precios de la sucursal y envío de la venta.
  * Un producto sin precio en la sucursal se muestra "Sin precio" y no se vende. Los importes que se muestran
  * aquí son solo informativos: el servidor recalcula todo al confirmar.
@@ -70,6 +71,31 @@ export function fixedLine({ uid, productId, name, unitCents, quantity }) {
     };
 }
 
+/**
+ * Línea de topping suelto (P-47): precio de extra de la categoría donde se
+ * tocó × cantidad. "Kiwi (extra endulzado)".
+ */
+export function standaloneLine({ uid, toppingId, category, name, extraLabel, unitCents, quantity }) {
+    return {
+        uid,
+        kind: 'topping',
+        toppingId,
+        category,
+        name,
+        extraLabel,
+        unitCents,
+        quantity,
+        cents: unitCents * quantity,
+        title: `${name} (${extraLabel})`,
+        details: quantity > 1 ? `${quantity} x ${formatCents(unitCents)}` : '',
+    };
+}
+
+/** Recalcula una línea vendida por cantidad (producto fijo o topping suelto). */
+function withQuantity(line, quantity) {
+    return line.kind === 'topping' ? standaloneLine({ ...line, quantity }) : fixedLine({ ...line, quantity });
+}
+
 const SELECTED = 'border-buza-blue bg-buza-blue text-white';
 const IDLE = 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50';
 const DISABLED = 'border-slate-200 bg-slate-100 text-slate-400';
@@ -97,6 +123,8 @@ export default () => ({
     openExtras: [],
     /** Aviso breve al cambiar de modalidad (p. ej. extras quitados). */
     modeNotice: '',
+    /** Secciones desplegadas de la pestaña Toppings (P-47); plegadas por defecto y al iniciar una orden nueva. */
+    openStandalone: [],
     note: '',
 
     lines: [],
@@ -161,6 +189,10 @@ export default () => ({
         return this.currentTab?.kind === 'fixed';
     },
 
+    get isToppingsTab() {
+        return this.currentTab?.kind === 'toppings';
+    },
+
     get hasTabs() {
         return this.tabs.length > 1;
     },
@@ -214,7 +246,7 @@ export default () => ({
 
     setQuantity(uid, quantity) {
         const value = Math.min(Math.max(quantity, 1), MAX_QUANTITY);
-        this.lines = this.lines.map((line) => (line.uid === uid ? fixedLine({ ...line, quantity: value }) : line));
+        this.lines = this.lines.map((line) => (line.uid === uid ? withQuantity(line, value) : line));
     },
 
     incrementLine() {
@@ -225,8 +257,92 @@ export default () => ({
         this.setQuantity(this.line.uid, this.line.quantity - 1);
     },
 
-    isFixedLine() {
-        return this.line.kind === 'fixed';
+    /** Producto fijo o topping suelto: se ajusta la cantidad en la orden. */
+    isQuantityLine() {
+        return this.line.kind === 'fixed' || this.line.kind === 'topping';
+    },
+
+    // ----- Toppings sueltos (P-47), dentro del x-for de standaloneSections -----
+
+    /** Endulzados y Sanísimos con sus toppings; sin precio de extra ($0) no se venden sueltos. */
+    get standaloneSections() {
+        return this.categories.map((category) => ({
+            ...category,
+            unitCents: parseCents(category.extraPrice) ?? 0,
+            sellable: category.standalone === true,
+            toppings: this.toppings.filter((topping) => topping.categories.includes(category.code)),
+        }));
+    },
+
+    standaloneLinesOf(code) {
+        return this.lines.filter((line) => line.kind === 'topping' && line.category === code);
+    },
+
+    /** "Endulzados · 3 · +$30.00", "Endulzados · +$10.00 c/u" o "Sanísimos · Sin precio". */
+    standaloneHeader() {
+        const section = this.section;
+        if (!section.sellable) {
+            return `${section.name} · Sin precio`;
+        }
+        const lines = this.standaloneLinesOf(section.code);
+        const count = lines.reduce((sum, line) => sum + line.quantity, 0);
+        const cents = lines.reduce((sum, line) => sum + line.cents, 0);
+        return count === 0 ? `${section.name} · +${formatCents(section.unitCents)} c/u` : `${section.name} · ${count} · +${formatCents(cents)}`;
+    },
+
+    standaloneDisabled() {
+        return !this.section.sellable;
+    },
+
+    toggleStandalone() {
+        const code = this.section.code;
+        if (!this.section.sellable) {
+            return;
+        }
+        this.openStandalone = this.openStandalone.includes(code)
+            ? this.openStandalone.filter((other) => other !== code)
+            : [...this.openStandalone, code];
+    },
+
+    standaloneOpen() {
+        return this.section.sellable && this.openStandalone.includes(this.section.code);
+    },
+
+    standaloneExpanded() {
+        return this.standaloneOpen() ? 'true' : 'false';
+    },
+
+    standalonePanelId() {
+        return `standalone-${this.section.code}`;
+    },
+
+    standaloneChevronClass() {
+        return this.standaloneOpen() ? 'rotate-180' : '';
+    },
+
+    /** Agrega una pieza del topping en la categoría de la sección; si ya está, suma (máx. 99). */
+    addStandalone() {
+        const section = this.section;
+        const topping = this.topping;
+        if (!section.sellable) {
+            return;
+        }
+        const existing = this.lines.find((line) => line.kind === 'topping' && line.toppingId === topping.id && line.category === section.code);
+        if (existing) {
+            this.setQuantity(existing.uid, existing.quantity + 1);
+        } else {
+            this.lineSeq += 1;
+            this.lines = [...this.lines, standaloneLine({
+                uid: this.lineSeq,
+                toppingId: topping.id,
+                category: section.code,
+                name: topping.name,
+                extraLabel: section.extraLabel,
+                unitCents: section.unitCents,
+                quantity: 1,
+            })];
+        }
+        this.errors = [];
     },
 
     cannotDecrement() {
@@ -493,6 +609,7 @@ export default () => ({
         this.mixedCash = '';
         this.errors = [];
         this.openExtras = [];
+        this.openStandalone = [];
         this.resetDraft();
     },
 
@@ -627,6 +744,12 @@ export default () => ({
             lines: this.lines.map((line) => (line.kind === 'fixed' ? {
                 kind: 'fixed',
                 product_id: line.productId,
+                quantity: line.quantity,
+                note: null,
+            } : line.kind === 'topping' ? {
+                kind: 'topping',
+                topping_id: line.toppingId,
+                category: line.category,
                 quantity: line.quantity,
                 note: null,
             } : {

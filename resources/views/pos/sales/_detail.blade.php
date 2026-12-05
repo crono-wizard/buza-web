@@ -30,6 +30,8 @@
                 <div class="flex justify-between gap-4 text-base">
                     @if ($item->isIceCream())
                         <span class="font-semibold text-slate-900">{{ $item->product_name }} {{ $item->size_name }} · {{ $item->topping_mode->label() }}</span>
+                    @elseif ($item->isTopping())
+                        <span class="font-semibold text-slate-900">{{ $item->quantity }} x {{ $item->standaloneLabel() }}</span>
                     @else
                         <span class="font-semibold text-slate-900">{{ $item->quantity }} x {{ $item->product_name }}</span>
                     @endif
@@ -43,7 +45,7 @@
                 @foreach ($extras as $extra)
                     <p class="text-sm text-slate-600">Extra {{ $extra->topping_name }} @money($extra->unit_price)</p>
                 @endforeach
-                @if (! $item->isIceCream() && $item->quantity > 1)
+                @if ($item->kind->byQuantity() && $item->quantity > 1)
                     <p class="text-sm text-slate-600">@money($item->unit_price) c/u</p>
                 @endif
                 @if ($item->note)

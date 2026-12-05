@@ -26,6 +26,7 @@
             'Órdenes' => $metrics['sales'],
             'Helados' => $metrics['items'],
             'Otras piezas' => $metrics['other_items'],
+            'Toppings sueltos' => $metrics['topping_items'],
             'Ticket promedio' => \App\Services\Pricing\Money::display($metrics['average']),
             'Promedio por helado' => \App\Services\Pricing\Money::display($metrics['average_item']),
             'Bruto' => \App\Services\Pricing\Money::display($metrics['gross']),

@@ -76,8 +76,8 @@ it('exports fixed lines in the CSV', function () {
     $rows = categoryCsv(['tipo' => 'ventas', 'from' => $this->today->toDateString(), 'to' => $this->today->toDateString()]);
     $days = categoryCsv(['tipo' => 'dias', 'from' => $this->today->toDateString(), 'to' => $this->today->toDateString()]);
 
-    expect(array_column(array_slice($rows, 1), 7))->toBe(['Natural Grande Sin toppings | 2 x Brownie', '3 x Americano'])
+    expect(array_column(array_slice($rows, 1), 8))->toBe(['Natural Grande Sin toppings | 2 x Brownie', '3 x Americano'])
         ->and(array_column(array_slice($rows, 1), 5))->toBe(['1', '0'])
         ->and(array_column(array_slice($rows, 1), 6))->toBe(['2', '3'])
-        ->and(array_slice($days[1], 2, 3))->toBe(['2', '1', '5']);
+        ->and(array_slice($days[1], 2, 4))->toBe(['2', '1', '5', '0']);
 });

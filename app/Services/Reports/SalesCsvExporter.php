@@ -2,7 +2,7 @@
 
 namespace App\Services\Reports;
 
-use App\Enums\CategoryKind;
+use App\Enums\SaleLineKind;
 use App\Enums\ToppingKind;
 use App\Models\Branch;
 use App\Models\Sale;
@@ -66,11 +66,11 @@ class SalesCsvExporter
      */
     private function sales(CarbonImmutable $from, CarbonImmutable $to, ?int $branchId, bool $includeLegacy): Generator
     {
-        yield ['Fecha', 'Hora', 'Sucursal', 'Folio', 'Atendió', 'Helados', 'Otras piezas', 'Detalle', 'Subtotal', 'Descuento',
+        yield ['Fecha', 'Hora', 'Sucursal', 'Folio', 'Atendió', 'Helados', 'Otras piezas', 'Toppings sueltos', 'Detalle', 'Subtotal', 'Descuento',
             'Tipo de descuento', 'Motivo del descuento', 'Total', 'Pago', 'Efectivo', 'Tarjeta', 'Manual', 'Legacy'];
 
         $sales = CompletedSales::query($from, $to, $branchId, $includeLegacy)
-            ->with(['branch:id,name', 'user:id,name', 'items.toppings'])
+            ->with(['branch:id,name', 'user:id,name', 'items.toppings.category'])
             ->lazyById(500, 'sales.id', 'id');
 
         foreach ($sales as $sale) {
@@ -82,7 +82,8 @@ class SalesCsvExporter
                 self::text($sale->folio),
                 self::text($sale->user->name),
                 $sale->items_count,
-                (int) $sale->items->reject->isIceCream()->sum('quantity'),
+                (int) $sale->items->filter->isFixed()->sum('quantity'),
+                (int) $sale->items->filter->isTopping()->sum('quantity'),
                 self::text($sale->items->map(fn (SaleItem $item) => $this->describe($item))->implode(' | ')),
                 Money::of($sale->subtotal)->toDecimal(),
                 Money::of($sale->discount_total)->toDecimal(),
@@ -98,11 +99,15 @@ class SalesCsvExporter
         }
     }
 
-    /** "Clásico Mediano Mixto: Nuez, Fresa; extra: Chocolate", or "2 x Brownie". */
+    /** "Clásico Mediano Mixto: Nuez, Fresa; extra: Chocolate", "2 x Brownie" or "2 x Kiwi (extra endulzado)" (P-47). */
     private function describe(SaleItem $item): string
     {
-        if (! $item->isIceCream()) {
+        if ($item->isFixed()) {
             return "{$item->quantity} x {$item->product_name}";
+        }
+
+        if ($item->isTopping()) {
+            return "{$item->quantity} x {$item->standaloneLabel()}";
         }
 
         $names = fn (ToppingKind $kind) => $item->toppings->where('kind', $kind)->map(fn (SaleItemTopping $t) => $t->topping_name)->implode(', ');
@@ -128,7 +133,7 @@ class SalesCsvExporter
      */
     private function days(CarbonImmutable $from, CarbonImmutable $to, ?int $branchId, bool $includeLegacy): Generator
     {
-        yield ['Fecha', 'Sucursal', 'Órdenes', 'Helados', 'Otras piezas', 'Bruto', 'Descuentos', 'Neto', 'Efectivo', 'Tarjeta', 'Extras', 'Órdenes legacy'];
+        yield ['Fecha', 'Sucursal', 'Órdenes', 'Helados', 'Otras piezas', 'Toppings sueltos', 'Bruto', 'Descuentos', 'Neto', 'Efectivo', 'Tarjeta', 'Extras', 'Órdenes legacy'];
 
         $branch = $branchId === null ? 'Todas' : (string) Branch::whereKey($branchId)->value('name');
 
@@ -143,7 +148,8 @@ class SalesCsvExporter
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
             ->whereIn('sales.id', CompletedSales::query($from, $to, $branchId, $includeLegacy)->select('sales.id'))
             ->selectRaw('sales.business_date AS business_date, SUM(sale_items.extras_total) AS extras,
-                SUM(CASE WHEN sale_items.kind = ? THEN sale_items.quantity ELSE 0 END) AS other', [CategoryKind::Fixed->value])
+                SUM(CASE WHEN sale_items.kind = ? THEN sale_items.quantity ELSE 0 END) AS other,
+                SUM(CASE WHEN sale_items.kind = ? THEN sale_items.quantity ELSE 0 END) AS toppings', [SaleLineKind::Fixed->value, SaleLineKind::Topping->value])
             ->groupBy('sales.business_date')
             ->toBase()->get()
             ->keyBy(fn ($row) => substr((string) $row->business_date, 0, 10));
@@ -158,6 +164,7 @@ class SalesCsvExporter
                 (int) ($row->sales ?? 0),
                 (int) ($row->items ?? 0),
                 (int) ($extras->get($key)->other ?? 0),
+                (int) ($extras->get($key)->toppings ?? 0),
                 Money::of($row->gross ?? '0')->toDecimal(),
                 Money::of($row->discounts ?? '0')->toDecimal(),
                 Money::of($row->net ?? '0')->toDecimal(),

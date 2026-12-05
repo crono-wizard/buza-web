@@ -4,7 +4,7 @@ namespace App\Services\Sales;
 
 use App\Data\FixedQuote;
 use App\Data\PricedLine;
-use App\Enums\CategoryKind;
+use App\Enums\SaleLineKind;
 use App\Enums\ToppingMode;
 use App\Models\Branch;
 use App\Models\Product;
@@ -26,7 +26,10 @@ use Illuminate\Validation\ValidationException;
  * toppings of the categories of the mode, no more included toppings than the
  * price allows, one topping per charged extra (P-12), at most MAX_EXTRAS per
  * category. Fixed-price product (kind "fixed"): a price in the branch (P-42)
- * and a quantity from 1 to MAX_QUANTITY. Errors are keyed lines.N.field.
+ * and a quantity from 1 to MAX_QUANTITY. Standalone topping (kind "topping",
+ * P-47): an active topping of the given category, whose effective extra price
+ * in the branch is above $0, and a quantity from 1 to MAX_QUANTITY; no
+ * product. Errors are keyed lines.N.field.
  */
 class OrderBuilder
 {
@@ -37,7 +40,7 @@ class OrderBuilder
     public function __construct(private PriceResolver $prices) {}
 
     /**
-     * @param  list<array{kind?: string, product_id: int, size_id?: ?int, topping_mode?: ?string, quantity?: int, included?: list<int>, extras?: list<array{topping_id: int, category: string}>, note?: ?string}>  $lines
+     * @param  list<array{kind?: string, product_id?: int, topping_id?: int, category?: string, size_id?: ?int, topping_mode?: ?string, quantity?: int, included?: list<int>, extras?: list<array{topping_id: int, category: string}>, note?: ?string}>  $lines
      * @return list<PricedLine>
      *
      * @throws ValidationException
@@ -46,23 +49,28 @@ class OrderBuilder
     {
         $products = Product::active()->availableIn($branch)
             ->whereHas('category', fn ($category) => $category->where('is_active', true))
-            ->with('category')->whereKey(array_column($lines, 'product_id'))->get()->keyBy('id');
+            ->with('category')->whereKey(array_filter(array_column($lines, 'product_id')))->get()->keyBy('id');
         $sizes = Size::active()->availableIn($branch)->whereKey(array_filter(array_column($lines, 'size_id')))->get()->keyBy('id');
         $fixedPrices = $this->prices->productPrices($branch, $products->filter(fn (Product $product) => ! $product->category->isIceCream()));
         $toppingIds = collect($lines)->flatMap(fn (array $line) => [
             ...($line['included'] ?? []),
             ...array_column($line['extras'] ?? [], 'topping_id'),
+            ...(isset($line['topping_id']) ? [$line['topping_id']] : []),
         ])->unique()->values();
         $toppings = Topping::active()->with('categories')->whereKey($toppingIds)->get()->keyBy('id');
         $categories = ToppingCategory::all()->keyBy('code');
 
         $errors = [];
         $priced = [];
+        $extraPrices = null;
 
         foreach ($lines as $index => $line) {
-            $result = ($line['kind'] ?? CategoryKind::IceCream->value) === CategoryKind::Fixed->value
-                ? $this->fixedLine($line, $products, $fixedPrices)
-                : $this->line($branch, $line, $products, $sizes, $toppings, $categories);
+            $kind = SaleLineKind::tryFrom((string) ($line['kind'] ?? '')) ?? SaleLineKind::IceCream;
+            $result = match ($kind) {
+                SaleLineKind::Fixed => $this->fixedLine($line, $products, $fixedPrices),
+                SaleLineKind::Topping => $this->toppingLine($line, $toppings, $categories, $extraPrices ??= $this->prices->extraPrices($branch)),
+                SaleLineKind::IceCream => $this->line($branch, $line, $products, $sizes, $toppings, $categories),
+            };
 
             if (is_array($result)) {
                 $errors["lines.{$index}.".$result[0]] = $result[1];
@@ -102,6 +110,52 @@ class OrderBuilder
         $note = trim((string) ($line['note'] ?? ''));
 
         return new PricedLine($product, $product->category, null, new FixedQuote($prices[$product->id], $quantity), [], [], $note === '' ? null : $note);
+    }
+
+    /**
+     * P-47: a standalone topping, charged at the effective extra price of the
+     * category it is sold in (a topping of both categories is charged in the
+     * one sent). A $0 extra price means it is not sold standalone there.
+     *
+     * @param  array<string, Money>  $extraPrices  by category code
+     * @return PricedLine|array{0: string, 1: string} the line, or [field, message]
+     */
+    private function toppingLine(array $line, Collection $toppings, Collection $categories, array $extraPrices): PricedLine|array
+    {
+        $topping = $toppings->get($line['topping_id'] ?? null);
+        $category = $categories->get($line['category'] ?? null);
+        $quantity = $line['quantity'] ?? 1;
+
+        if ($category === null) {
+            return ['category', 'La categoría del topping no es válida.'];
+        }
+
+        if ($topping === null || ! $topping->categories->contains('code', $category->code)) {
+            return ['topping_id', 'El topping ya no está disponible en esa categoría.'];
+        }
+
+        $price = $extraPrices[$category->code] ?? Money::zero();
+
+        if (! $price->isPositive()) {
+            return ['category', "{$category->name} no tiene precio de extra en esta sucursal: {$topping->name} no se vende suelto."];
+        }
+
+        if (! is_int($quantity) || $quantity < 1 || $quantity > self::MAX_QUANTITY) {
+            return ['quantity', 'La cantidad debe ser de 1 a '.self::MAX_QUANTITY.'.'];
+        }
+
+        $note = trim((string) ($line['note'] ?? ''));
+
+        return new PricedLine(
+            product: null,
+            category: null,
+            size: null,
+            quote: new FixedQuote($price, $quantity, SaleLineKind::Topping),
+            included: [],
+            extras: [],
+            note: $note === '' ? null : $note,
+            standalone: ['topping' => $topping, 'category' => $category],
+        );
     }
 
     /**

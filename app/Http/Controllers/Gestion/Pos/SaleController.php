@@ -29,7 +29,7 @@ class SaleController extends Controller
 
     public function show(Sale $sale): View
     {
-        $sale->load(['items.toppings', 'user', 'voidedBy', 'cashSession']);
+        $sale->load(['items.toppings.category', 'user', 'voidedBy', 'cashSession']);
 
         return view('pos.sales.show', [
             'sale' => $sale,
