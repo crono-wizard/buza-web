@@ -60,7 +60,7 @@ app/
     ManualSales/     IssueManualFolioBatch, CaptureManualSale
     Settings/        UpdateSiteSettings, UpdateTicketSettings, UpdatePosSettings
     Site/            StoreSlider, UpdateSlider, StoreGalleryImage
-  Console/Commands/  CreateAdmin, ResetPassword, ResetTwoFactor, UnlockLogin, ImportLegacyCatalog, ImportLegacy
+  Console/Commands/  CreateAdmin, ResetPassword, ResetTwoFactor, UnlockLogin, ImportLegacyCatalog, ImportLegacySales
   Data/              Objetos inmutables (readonly): PriceQuote, PriceRow, OrderLineInput, OrderInput, CalculatedLine,
                      CalculatedOrder, TicketDocument
   Enums/             Role, AppMode, ToppingMode, PaymentMethod, DiscountType, SaleStatus, PrintType,
@@ -106,7 +106,8 @@ app/
                      SaleDocuments, TicketLayout, TicketLogo, HtmlTicketRenderer, EscPosTicketRenderer,
                      PrintJob; futuro: ManualPadPdfRenderer
     Legacy/          LegacyDatabase (copia en solo lectura), LegacyName (normalización), LegacyCatalogImporter,
-                     LegacyCatalogReport; futuro: LegacyImporter, LegacyFolioClassifier, LegacyToppingMapper
+                     LegacyCatalogReport, LegacySalesReader, LegacySalePlanner, LegacyFolioAssigner,
+                     LegacySalesImporter, LegacySalesReport
     Reports/         CompletedSales, SalesReport, ProductMixReport, DiscountReport, CashSessionsReport, SalesCsvExporter
     Images/          ImageProcessor
     Audit/           ActivityLogger
@@ -249,10 +250,10 @@ Grupo base de la app: `auth` y `gestion.session` (que incluye el 2FA de admin cu
 | URL | Recurso |
 |---|---|
 | `/` en modo Administración | Panel: ingresos por día y métricas del periodo, por sucursal o total (`?from&to&branch_id`, default mes en curso). |
-| `/admin/reportes` (`admin.reports.index`), `/admin/reportes/productos` (`.products`), `/admin/reportes/descuentos` (`.discounts`) | Reportes (`?from&to&branch_id`; solo ventas completadas): índice con enlaces y descargas CSV; productos, tamaños, modalidades, top de toppings y por categoría (REP-03); descuentos por usuario y motivo y anulaciones (REP-05). Filtro de legacy (REP-06) pendiente (P-41). |
+| `/admin/reportes` (`admin.reports.index`), `/admin/reportes/productos` (`.products`), `/admin/reportes/descuentos` (`.discounts`) | Reportes (`?from&to&branch_id`; solo ventas completadas): índice con enlaces y descargas CSV; productos, tamaños, modalidades, top de toppings y por categoría (REP-03); descuentos por usuario y motivo y anulaciones (REP-05). `include_legacy=0` excluye las ventas legacy (REP-06, P-45; por defecto se incluyen), también en el panel, Ventas y el CSV. |
 | `GET /admin/reportes/exportar?tipo=ventas\|dias` (`admin.reports.export`) | CSV (REP-07) en `StreamedResponse`, recorrido por id en bloques (`lazyById`). |
 | `/admin/cajas`, `/admin/cajas/{anyCashSession}`, `/corte`, `POST /admin/cajas/{anyCashSession}/impresiones`, `POST /admin/cajas/{anyCashSession}/reabrir` (`admin.cash-sessions.*`) | REP-04: sesiones de todas las sucursales con la diferencia del corte vigente (`?filter=difference\|adjusted`) y resumen (faltantes, sobrantes, sin arqueo, ajustadas); reabrir solo la caja de hoy. |
-| `/admin/ventas`, `/admin/ventas/{anySale}`, `/ticket`, `POST /admin/ventas/{anySale}/impresiones`, `POST /admin/ventas/{anySale}/anular` (`admin.sales.*`) | Ventas de todas las sucursales (incluye anular después del cierre). |
+| `/admin/ventas`, `/admin/ventas/{anySale}`, `/ticket`, `POST /admin/ventas/{anySale}/impresiones`, `POST /admin/ventas/{anySale}/anular` (`admin.sales.*`) | Ventas de todas las sucursales (incluye anular después del cierre). Las legacy se muestran con etiqueta "Legacy" y en solo lectura: anular, ticket e impresión las rechazan en el servidor (P-45). En el POS, `{sale}` nunca resuelve una venta legacy (404). |
 | `/admin/talonarios`, `POST /admin/talonarios`, `GET /admin/talonarios/{batch}/pdf` | Emitir y descargar talonarios. |
 | `/admin/ventas-manuales/capturar` (GET/POST) | Captura de ventas manuales. |
 | `/admin/sucursales` (`admin.branches.*`) | Resource sin `show` ni destroy (`/crear`, `/{branch}/editar`); baja lógica con "Activa". |
@@ -697,9 +698,8 @@ public_html (ambos dominios)  -> ~/apps/buza-<entorno>/current/public
 
 **Puesta en marcha de producción**
 1. Deploy inicial, `buza:create-admin`, seeders de catálogo y sucursales.
-2. `php artisan buza:import-legacy <ruta a buza.db> --branch=PAD` (ensayado antes en staging con el mismo archivo) y revisión del reporte.
-3. Validación de totales por día contra el legacy antes de abrir la operación.
-4. Confirmar que el flujo de §13.2 está activo para producción.
+2. Importación del historial legacy según el runbook de §13.3 (ensayado antes en staging con el mismo archivo).
+3. Confirmar que el flujo de §13.2 está activo para producción.
 
 **Cron (hPanel)**
 
@@ -729,6 +729,31 @@ Nunca `Schedule::command()`, `Schedule::exec()`, `runInBackground()` ni llamadas
 | Purga de `login_logs` (`prune-login-logs`) y de `activity_logs` (`prune-activity-logs`) con más de 12 meses (`cash_session_adjustments` nunca se purga) | mensual |
 | Dump de BD a `storage/app/backups` con rotación. **Pendiente** (no puede usar `mysqldump` desde el scheduler: requiere `exec`). Por ahora basta el respaldo previo a cada deploy (§13.1) más los respaldos diarios automáticos de Hostinger. | diaria |
 | Limpieza de `sessions` y `cache` expirados | diaria |
+
+### 13.3 Runbook: importación del historial legacy en producción (P-45)
+
+La copia de `buza.db` se sube fuera del proyecto (por ejemplo `~/legacy-data/buza.db`), nunca dentro del repo ni de `public/`. Cada comando la copia a `storage/app/legacy`, la lee en solo lectura y borra su copia.
+
+**Ahora (antes del lanzamiento)**
+1. Respaldo de BD (§13.1).
+2. `php artisan buza:import-legacy-catalog ~/legacy-data/buza.db` y revisar el reporte.
+3. `php artisan buza:import-legacy-sales ~/legacy-data/buza.db --dry-run`: debe terminar sin "Abortado", con "Sin mapear: ninguno." y la conciliación por mes igual a la del sistema anterior.
+4. `php artisan buza:import-legacy-sales ~/legacy-data/buza.db`, confirmar, y guardar el reporte (folios `LEG`, usuarios, conciliación). Queda un registro `legacy.sales_imported` con el SHA-256 de la copia e `import_type = initial`.
+5. Revisar el panel con y sin "Incluir ventas legacy".
+
+**Día del lanzamiento, ANTES de la primera venta en `PAD`**
+1. Cerrar el sistema anterior (ya no se vende ahí) y tomar una copia nueva de su `buza.db`.
+2. Respaldo de BD.
+3. `buza:import-legacy-catalog` con la copia nueva solo si se agregaron toppings o tamaños desde la importación anterior (si no, el `--dry-run` lo dirá en "Sin mapear").
+4. `buza:import-legacy-sales <copia nueva> --dry-run` y luego sin `--dry-run`: solo agrega lo nuevo (incremental por `id_ext`; `import_type = incremental`). Revisar "Cambios detectados": son filas ya importadas que cambiaron en el origen y no se tocaron.
+5. Comprobar en `PAD` que el consecutivo quedó en el máximo folio conservado (lo muestra el reporte: "Consecutivo de PAD: a → b"). Solo entonces abrir la caja y vender.
+
+**Si aborta por el chequeo fail-closed** ("PAD ya tiene ventas que no son del sistema anterior con folio ≤ N (…)")
+- No se escribió nada. Significa que ya se vendió en `PAD` con el sistema nuevo y que esos folios chocarían con números del historial.
+- Detener las ventas en `PAD` y no borrar ni editar esas ventas ni el consecutivo a mano (anularlas no basta: el chequeo cuenta toda venta regular).
+- Anotar los folios del mensaje y registrar el caso como pregunta abierta en `docs/requisitos.md`; se decide el tratamiento (por ejemplo, que las ventas del historial con esos números reciban `LEG`), se implementa y prueba en `feature/*`, se valida en staging y solo entonces se reintenta desde el `--dry-run`. Nunca se modifica el comando directamente en producción.
+
+**Cualquier otro aborto** (sin mapear, filas ilegibles, conciliación) tampoco escribe nada: corregir la causa (normalmente, importar el catálogo de la misma copia) y repetir desde el `--dry-run`.
 
 ## 14. Pruebas
 
@@ -772,3 +797,12 @@ Cualquier dependencia adicional se propone y justifica antes de instalarla.
 - **Ticket y corte:** las líneas fijas se imprimen "2 x Brownie" con el importe de la línea y "$35.00 c/u" debajo si hay más de una pieza; la copia de caja agrupa por producto. `CashSessionSummaryBuilder` agrega `summary.categories` (piezas e importe por categoría); tamaños y modalidades solo de helados; "Helados" cuenta solo helados.
 - **Reportes:** `SalesReport` agrega `other_items`, `categories` y calcula el promedio por helado con el neto de las líneas de helado; `ProductMixReport` agrega `pieces`, `product_categories` y la categoría de cada producto; tamaños y modalidades solo de helados. CSV: detalle "2 x Brownie" y columna "Otras piezas" en ventas y por día.
 - **Seeders:** `CatalogSeeder` solo en local y testing; ninguno sobrescribe datos existentes ni agrega precios nuevos.
+
+## 18. Historial de ventas legacy (P-45)
+
+- **Comando:** `buza:import-legacy-sales {ruta} [--dry-run] [--force]` (`Console/Commands/ImportLegacySales`); pide confirmación salvo `--dry-run` o `--force`; sale con error si aborta. Runbook de producción en §13.3.
+- **Servicios** (`app/Services/Legacy`): `LegacySalesReader` (lee y valida las filas), `LegacySalePlanner` (plan sin escribir: agrupación, mapeo, toppings, importes, cambios), `LegacyFolioAssigner` (folios `PAD`/`LEG`), `LegacySalesImporter` (fail-closed, transacción con `BranchContext::runFor(PAD)`, usuarios, inserción, consecutivo, conciliación y bitácora) y `LegacySalesReport` (reporte y resumen para la bitácora). `--dry-run` corre todo menos la transacción.
+- **Modelo:** `Sale::isLegacy()` y scope `notLegacy()`; `User::LEGACY_USERNAME_PREFIX` (`legacy.` reservado en `UserRequest` y `buza:create-admin`).
+- **REP-06:** `ReportRequest::includeLegacy()` (`include_legacy`, verdadero si no viene); `CompletedSales::query(..., $includeLegacy)` lo aplica para `SalesReport`, `ProductMixReport`, `DiscountReport` y `SalesCsvExporter`; la casilla vive en la parcial `gestion/admin/_filters` (oculto `0` + casilla `1`).
+- **Solo lectura:** `VoidSale` rechaza una venta legacy; el controlador de impresión del admin responde 403; el binding `{sale}` del POS usa `Sale::notLegacy()` (404).
+
