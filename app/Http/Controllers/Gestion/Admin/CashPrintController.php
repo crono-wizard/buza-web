@@ -29,6 +29,7 @@ class CashPrintController extends Controller
         return response()->json($printJob->handle(
             $request->user(), $anyCashSession, $request->job(), $request->driver(),
             fn () => route('admin.cash-sessions.print', $anyCashSession),
+            $request->feed(),
         ));
     }
 }

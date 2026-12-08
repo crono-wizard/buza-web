@@ -49,3 +49,22 @@ it('gives the ESC/POS test page for RawBT without recording it', function () {
         ->toContain('12345678901234567890123456789012')->toContain("\x1dV")
         ->and(PrintLog::count())->toBe(0);
 });
+
+it('feeds the test page with the device\'s lines, 4 by default and at most 10 (P-48)', function (string $query, string $tail) {
+    $staff = User::factory()->forBranches(Branch::factory()->create())->create();
+
+    $bytes = base64_decode($this->actingAs($staff)->getJson(gestion('/impresion/prueba?formato=escpos'.$query))->assertOk()->json('escpos'), true);
+
+    expect($bytes)->toEndWith($tail);
+})->with([
+    'default' => ['', "\x1bd\x04\x1dVA\x03"],
+    'seven' => ['&avance=7', "\x1bd\x07\x1dVA\x03"],
+    'none' => ['&avance=0', "\x1ba\x00\x1dVA\x03"],
+    'clamped' => ['&avance=99', "\x1bd\x0a\x1dVA\x03"],
+]);
+
+it('shows the pause and the paper feed settings', function () {
+    $this->actingAs(adminUser())->get(gestion('/impresion'))->assertOk()
+        ->assertSee('Pausa entre ticket y copia')->assertSee('Avance de papel (líneas)')
+        ->assertSee('x-on:click="togglePause"', false)->assertSee('x-model="feed"', false);
+});

@@ -12,9 +12,11 @@ use Illuminate\Http\Response;
 use Illuminate\View\View;
 
 /**
- * TIC-08: print settings of this device (driver in localStorage) and the test
- * page, in the paper width of the active branch (58 mm without one). Test
- * prints are not recorded: they have no sale nor corte.
+ * TIC-08: print settings of this device (driver, pause between ticket and
+ * copia de caja and paper feed, all in localStorage; P-48) and the test page,
+ * in the paper width of the active branch (58 mm without one) and with the
+ * device's feed (?avance=, clamped to 0..MAX_FEED). Test prints are not
+ * recorded: they have no sale nor corte.
  */
 class PrinterSettingsController extends Controller
 {
@@ -31,7 +33,9 @@ class PrinterSettingsController extends Controller
         $document = $builder->testPage($context->branch()?->ticket_paper_width ?? 58);
 
         if (request()->query('formato') === 'escpos') {
-            return response()->json(['driver' => 'rawbt', 'escpos' => $escPos->base64([$document])]);
+            $feed = min(max(request()->integer('avance', EscPosTicketRenderer::DEFAULT_FEED), 0), EscPosTicketRenderer::MAX_FEED);
+
+            return response()->json(['driver' => 'rawbt', 'escpos' => $escPos->base64([$document], $feed)]);
         }
 
         return $html->render([$document]);

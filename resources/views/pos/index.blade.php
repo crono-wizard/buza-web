@@ -269,7 +269,15 @@
                 <p class="mt-2 text-2xl font-semibold" x-text="resultTotalText"></p>
                 <p class="mt-2 text-2xl font-bold text-emerald-700" x-text="resultChangeText"></p>
                 <p class="mt-3 text-base text-slate-600" x-text="resultStatusText" aria-live="polite"></p>
-                <button type="button" x-on:click="newSale" class="mt-6 inline-flex min-h-14 w-full items-center justify-center rounded-xl bg-buza-blue text-lg font-semibold text-white">Nueva venta</button>
+                {{-- P-48: pause between ticket and copia de caja (cut the ticket first). --}}
+                <div x-show="awaitingCopy" x-cloak>
+                    <p class="mt-4 rounded-lg bg-red-50 px-4 py-3 text-base text-red-900" role="alert" x-show="hasCopyError" x-cloak x-text="copyError"></p>
+                    <button type="button" x-on:click="printCopy" x-bind:disabled="copyBusy" x-text="copyButtonText"
+                        class="mt-6 inline-flex min-h-20 w-full items-center justify-center rounded-xl bg-buza-blue text-2xl font-bold text-white disabled:opacity-60">Imprimir copia</button>
+                    <button type="button" x-on:click="skipCopy" x-bind:disabled="copyBusy"
+                        class="mt-3 inline-flex min-h-14 w-full items-center justify-center rounded-xl border border-slate-300 bg-white text-lg font-medium text-slate-700 disabled:opacity-60">Omitir copia</button>
+                </div>
+                <button type="button" x-on:click="newSale" x-show="canCloseResult" class="mt-6 inline-flex min-h-14 w-full items-center justify-center rounded-xl bg-buza-blue text-lg font-semibold text-white">Nueva venta</button>
             </div>
         </div>
     </div>

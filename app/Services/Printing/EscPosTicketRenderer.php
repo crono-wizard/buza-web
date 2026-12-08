@@ -10,20 +10,28 @@ use Mike42\Escpos\Printer;
 
 /**
  * TicketDocument → ESC/POS bytes (TIC-06, docs/arquitectura.md §8.1): font A
- * in 32/48 columns, accents in code page CP850, logo as a raster image and a
- * paper cut. Several documents go one after the other (cliente, corte, caja).
+ * in 32/48 columns, accents in code page CP850, logo as a raster image, a
+ * paper feed and a paper cut. Several documents go one after the other
+ * (cliente, corte, caja). The feed (blank lines after each document) is set
+ * per device so the text clears the tear bar of printers without a cutter
+ * (P-48).
  */
 class EscPosTicketRenderer
 {
     /** CP850 in the "default" capability profile (ESC t 2). */
     public const CODE_PAGE = 2;
 
+    /** Blank lines after each document (P-48): about 17 mm, clears the tear bar of the MP210. */
+    public const DEFAULT_FEED = 4;
+
+    public const MAX_FEED = 10;
+
     public function __construct(
         private readonly TicketLayout $layout,
         private readonly TicketLogo $logo,
     ) {}
 
-    public function render(TicketDocument $document): string
+    public function render(TicketDocument $document, int $feed = self::DEFAULT_FEED): string
     {
         $connector = new MemoryPrintConnector;
         $printer = new Printer($connector, CapabilityProfile::load('default'));
@@ -47,7 +55,9 @@ class EscPosTicketRenderer
             }
 
             $printer->setJustification(Printer::JUSTIFY_LEFT);
-            $printer->feed(3);
+            if ($feed > 0) {
+                $printer->feed($feed);
+            }
             $printer->cut();
 
             return $connector->getData();
@@ -59,17 +69,17 @@ class EscPosTicketRenderer
     /**
      * @param  list<TicketDocument>  $documents
      */
-    public function renderMany(array $documents): string
+    public function renderMany(array $documents, int $feed = self::DEFAULT_FEED): string
     {
-        return implode('', array_map(fn (TicketDocument $document) => $this->render($document), $documents));
+        return implode('', array_map(fn (TicketDocument $document) => $this->render($document, $feed), $documents));
     }
 
     /**
      * @param  list<TicketDocument>  $documents
      */
-    public function base64(array $documents): string
+    public function base64(array $documents, int $feed = self::DEFAULT_FEED): string
     {
-        return base64_encode($this->renderMany($documents));
+        return base64_encode($this->renderMany($documents, $feed));
     }
 
     private function printLogo(Printer $printer): void

@@ -12,7 +12,7 @@
  * (this.product, this.topping...): build CSP de Alpine, sin expresiones inline.
  */
 
-import { print } from '../printing/index.js';
+import { pauseBetweenCopies, print, printPayload, recordCashCopy } from '../printing/index.js';
 
 const MONEY = /^\d{1,8}(\.\d{1,2})?$/;
 
@@ -144,6 +144,11 @@ export default () => ({
     printError: '',
     printJob: 0,
     lastSale: null,
+    // Pausa entre ticket y copia de caja (P-48): venta en pausa, copia ya recibida del servidor.
+    copySale: null,
+    copyPayload: null,
+    copyBusy: false,
+    copyError: '',
 
     discountOptions: [
         { value: 'none', label: 'Sin descuento' },
@@ -823,21 +828,29 @@ export default () => ({
         return this.result?.folio ?? '';
     },
 
-    // ----- Impresión (TIC-02, HU-08, HU-09) -----
+    // ----- Impresión (TIC-02, HU-08, HU-09, P-48) -----
 
     /**
-     * Imprime el original (ticket cliente + copia de caja). Al terminar o fallar
-     * cierra el panel: el POS queda listo para la siguiente venta. Un error se
-     * muestra en el aviso de la última venta; se reimprime desde Ventas.
-     * Cada impresión tiene su número: una anterior que termine tarde no pisa
-     * el estado de la más reciente.
+     * Imprime el original. Sin pausa: ticket cliente + copia de caja en un solo
+     * envío. Con pausa: solo el ticket cliente; el servidor manda también la
+     * copia (sin registrarla) y el panel espera "Imprimir copia" u "Omitir copia".
+     * Al terminar o fallar cierra el panel: el POS queda listo para la siguiente
+     * venta. Un error se muestra en el aviso de la última venta; se reimprime
+     * desde Ventas. Cada impresión tiene su número: una anterior que termine
+     * tarde no pisa el estado de la más reciente.
      */
     async printSale(sale) {
         const job = ++this.printJob;
+        const pause = this.pauseEnabled();
         this.printing = true;
         this.printError = '';
+        this.copySale = pause ? sale : null;
+        this.copyPayload = null;
         try {
-            await this.sendToPrinter(sale.printUrl, 'original', this.csrf);
+            const payload = await this.sendToPrinter(sale.printUrl, pause ? 'customer' : 'original', this.csrf);
+            if (pause && payload?.copy && this.copySale === sale) {
+                this.copyPayload = payload.copy;
+            }
         } catch (error) {
             if (job === this.printJob) {
                 this.printError = `No se imprimió la venta ${sale.folio}. ${error.message ?? ''} Reimprímela desde Ventas.`.replace(/\s+/g, ' ');
@@ -846,15 +859,112 @@ export default () => ({
             if (job === this.printJob) {
                 this.printing = false;
             }
-            if (this.result?.folio === sale.folio) {
-                this.result = null;
+            if (this.copyPayload === null) {
+                this.endSale(sale);
             }
         }
     },
 
-    /** Punto de entrada de los drivers (resources/js/printing); se sustituye en las pruebas. */
+    /**
+     * "Imprimir copia": la copia se manda al driver en este mismo click, antes
+     * de cualquier await (Android solo abre el intent de RawBT con el gesto del
+     * usuario); después se registra en print_logs.
+     */
+    printCopy() {
+        if (!this.awaitingCopy || this.copyBusy) {
+            return Promise.resolve();
+        }
+        const sale = this.copySale;
+        const payload = this.copyPayload;
+        this.copyBusy = true;
+        this.copyError = '';
+        let sent;
+        try {
+            sent = Promise.resolve(this.sendCopy(payload));
+        } catch (error) {
+            sent = Promise.reject(error);
+        }
+        return this.recordCopyAfter(sale, payload, sent);
+    },
+
+    async recordCopyAfter(sale, payload, sent) {
+        try {
+            await sent;
+        } catch (error) {
+            this.copyError = `No se imprimió la copia. ${error.message ?? ''}`.trim();
+            this.copyBusy = false;
+            return;
+        }
+        try {
+            await this.recordCopy(sale.copyUrl, 'printed', payload.driver, this.csrf);
+        } catch {
+            this.printError = `La copia de caja de la venta ${sale.folio} se imprimió pero no quedó registrada.`;
+        }
+        this.endSale(sale);
+    },
+
+    /** "Omitir copia": se registra la omisión; si falla, el panel sigue para reintentar. */
+    async skipCopy() {
+        if (!this.awaitingCopy || this.copyBusy) {
+            return;
+        }
+        const sale = this.copySale;
+        this.copyBusy = true;
+        this.copyError = '';
+        try {
+            await this.recordCopy(sale.copyUrl, 'skipped', this.copyPayload.driver, this.csrf);
+            this.endSale(sale);
+        } catch (error) {
+            this.copyError = error.message || 'No se pudo registrar la omisión. Inténtalo de nuevo.';
+            this.copyBusy = false;
+        }
+    },
+
+    /** Termina la impresión de una venta: cierra la pausa y el panel si siguen siendo de ella. */
+    endSale(sale) {
+        if (this.copySale === sale) {
+            this.copySale = null;
+            this.copyPayload = null;
+            this.copyBusy = false;
+            this.copyError = '';
+        }
+        if (this.result?.folio === sale.folio) {
+            this.result = null;
+        }
+    },
+
+    // Puntos de entrada de los drivers (resources/js/printing); se sustituyen en las pruebas.
     sendToPrinter(url, job, csrf) {
         return print(url, job, csrf);
+    },
+
+    sendCopy(payload) {
+        return printPayload(payload);
+    },
+
+    recordCopy(url, outcome, driver, csrf) {
+        return recordCashCopy(url, outcome, driver, csrf);
+    },
+
+    pauseEnabled() {
+        return pauseBetweenCopies();
+    },
+
+    get awaitingCopy() {
+        return this.copyPayload !== null;
+    },
+
+    /** Con pausa no se cierra el panel a mano: la copia se imprime u omite. */
+    get canCloseResult() {
+        return this.copySale === null;
+    },
+
+    get hasCopyError() {
+        return this.copyError !== '';
+    },
+
+    get copyButtonText() {
+        return this.copyBusy ? 'Un momento…' : 'Imprimir copia';
     },
 
     get hasPrintError() {
@@ -874,12 +984,20 @@ export default () => ({
     },
 
     get resultStatusText() {
-        return this.printing ? 'Imprimiendo ticket y copia de caja…' : '';
+        if (this.awaitingCopy) {
+            return 'Corta el ticket y toca Imprimir copia';
+        }
+        if (!this.printing) {
+            return '';
+        }
+        return this.copySale ? 'Imprimiendo ticket…' : 'Imprimiendo ticket y copia de caja…';
     },
 
-    /** Cierra el panel sin esperar a la impresora; la impresión sigue su curso. */
+    /** Cierra el panel sin esperar a la impresora; la impresión sigue su curso. Con pausa no aplica. */
     newSale() {
-        this.result = null;
+        if (this.canCloseResult) {
+            this.result = null;
+        }
     },
 
     get hasLastSale() {
