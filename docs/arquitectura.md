@@ -232,7 +232,8 @@ Grupo base de la app: `auth` y `gestion.session` (que incluye el 2FA de admin cu
 | GET | `/ventas` | `pos.sales.index` (de la sesión abierta) |
 | GET | `/ventas/{sale}` | `pos.sales.show` |
 | GET | `/ventas/{sale}/ticket` | `pos.sales.ticket` (HTML, `?tipo=cliente|caja|reimpresion`, default `reimpresion`; sin efectos) |
-| POST | `/ventas/{sale}/impresiones` | `pos.sales.prints.store` (JSON `{job: original|reprint, driver: browser|rawbt}`; registra `print_logs` y responde URLs HTML o ESC/POS base64) |
+| POST | `/ventas/{sale}/impresiones` | `pos.sales.prints.store` (JSON `{job: original|customer|reprint, driver: browser|rawbt, feed?: 0..10}`; registra `print_logs` y responde URLs HTML o ESC/POS base64; con `customer`, además `copy` sin registrar, P-48) |
+| POST | `/ventas/{sale}/impresiones/copia` | `pos.sales.prints.copy` (JSON `{outcome: printed|skipped, driver}`; registra `cash_copy` o `cash_copy_skipped`, P-48) |
 | POST | `/ventas/{sale}/anular` | `pos.sales.void` |
 | GET | `/caja` | `pos.cash.current` (corte en curso, movimientos y cierre) |
 | POST | `/caja/abrir` | `pos.cash.open` |
@@ -348,8 +349,10 @@ sequenceDiagram
     A->>DB: COMMIT
     A-->>A: event(SaleCompleted)
     C-->>UI: JSON {sale_id, folio}
-    UI->>P: imprimir cliente + caja según driver del dispositivo
-    UI->>C: POST /ventas/{sale}/impresiones
+    UI->>C: POST /ventas/{sale}/impresiones (original, o customer con pausa)
+    UI->>P: imprimir cliente + caja según driver del dispositivo (con pausa: solo cliente)
+    UI->>P: con pausa, al tocar "Imprimir copia": copia de caja
+    UI->>C: con pausa: POST /ventas/{sale}/impresiones/copia (printed | skipped)
 ```
 
 - El cliente solo envía **identificadores y cantidades**; todos los importes se recalculan en servidor.
@@ -417,14 +420,14 @@ Sin cambios de esquema en ventas: se agregan tablas de stock y listeners `Decrem
 - `App\Data\TicketDocument` (título, ancho de papel 58|80, `columns()` 32|48) con una lista de `TicketBlock`: logo, texto (izquierda o centrado, negrita), fila (etiqueta a la izquierda, valor a la derecha) y separador (`-` o `=`). Los textos se normalizan a una línea y a signos de CP850 (`−` → `-`, `·` → `-`).
 - `App\Services\Printing\TicketDocumentBuilder`: `customer(sale, reprint)` (logo, BUZA, sucursal, dirección, teléfono, razón social y RFC opcionales, `** REIMPRESIÓN **`, `** ANULADA **`, folio, fecha y hora, Atendió, líneas numeradas con modalidad e incluidos, toppings, extras con importe, nota y subtotal; subtotal, descuento con % si aplica, TOTAL, pago con desglose de pago mixto y recibido/cambio; despedida y leyenda legal desde `settings`), `cashCopy(sale)` (copia de caja condensada del legacy: `CAJA  folio  hora`, `Nx Tamaño Producto`, toppings y extras por categoría, notas, pago, totales con motivo del descuento, Atendió; sin logo) y `testPage(ancho)`. `CashReportDocumentBuilder` arma el corte a partir de `CashReport`. `SaleDocuments` elige el documento por `PrintType`.
 - `HtmlTicketRenderer` → `tickets/document.blade.php` sobre `layouts/ticket.blade.php`: solo `resources/css/ticket.css` (entrada propia de Vite, sin Tailwind ni JS): `@page { margin: 0 }`, contenido de 48 mm (58) o 72 mm (80), Courier 9 pt. No fija `@page size` (P-40). Responde con `X-Frame-Options: SAMEORIGIN`; `SecurityHeaders` lo respeta y usa `frame-ancestors 'self'` solo en esas respuestas.
-- `EscPosTicketRenderer` → bytes ESC/POS con `mike42/escpos-php` sobre un `MemoryPrintConnector`: `initialize`, `ESC t 2` (CP850 en el perfil `default`), `TicketLayout` (filas con relleno exacto a 32/48 columnas contando caracteres, envoltura de palabras conservando la sangría), negrita/centrado, logo `GS v 0`, `feed(3)` y corte. `renderMany()` concatena documentos (cliente, corte, caja) y `base64()` los entrega. `TicketLogo` prepara el logo: invierte `public/images/logo.jpg` (líneas blancas → puntos negros) a 224 puntos y lo cachea en `storage/framework/cache`; sin GD o sin archivo, se omite.
+- `EscPosTicketRenderer` → bytes ESC/POS con `mike42/escpos-php` sobre un `MemoryPrintConnector`: `initialize`, `ESC t 2` (CP850 en el perfil `default`), `TicketLayout` (filas con relleno exacto a 32/48 columnas contando caracteres, envoltura de palabras conservando la sangría), negrita/centrado, logo `GS v 0`, avance de papel y corte. El avance (`render(doc, feed)`, `DEFAULT_FEED` = 4, `MAX_FEED` = 10; P-48) va al final de cada documento: 0 no avanza, 1 es un `LF`, más es `ESC d n`. `renderMany()` concatena documentos (cliente, corte, caja) y `base64()` los entrega. `TicketLogo` prepara el logo: invierte `public/images/logo.jpg` (líneas blancas → puntos negros) a 224 puntos y lo cachea en `storage/framework/cache`; sin GD o sin archivo, se omite.
 - **Página de códigos (pendiente de validar en hardware)**: los acentos se codifican en CP850 (á=`A0`, Ó=`E0`, É=`90`, Ñ=`A5`, ¿=`A8`, ¡=`AD`). Que la MP210 los imprima bien se valida con la página de prueba de `/impresion` antes de dar por cerrada la impresión. Si la impresora usa otra página, se cambia `EscPosTicketRenderer::CODE_PAGE` o el perfil de capacidades.
 - **Compatibilidad de `mike42/escpos-php`**: validada el 2026-11-29 con la **v5.0** en PHP 8.3 (`tests/Unit/Printing/EscPosLibraryTest.php` pasa con `--fail-on-deprecation`; requiere `ext-intl`, `ext-zlib` y GD para el logo). Se vuelve a validar en cada actualización mayor de la librería. Si en algún momento deja de ser compatible, se reemplaza por un generador ESC/POS propio en `app/Services/Printing` detrás de la misma interfaz del renderer.
 - Ambos renderers consumen el mismo `TicketDocument` (DRY); `HtmlTicketTest` compara el texto del HTML con el de `TicketLayout`.
-- Registro (TIC-04): `PrintJob` recibe `{job, driver}` (`PrintRequest`), registra un `print_logs` por documento con `RecordPrint` y responde `{driver, urls}` (navegador) o `{driver, escpos}` (RawBT). Se registra al pedir la impresión (P-40). Trabajos: `original` → `customer` + `cash_copy`; `reprint` → `reprint`; `cash_report` (solo en rutas de caja).
+- Registro (TIC-04): `PrintJob` recibe `{job, driver, feed}` (`PrintRequest`), registra un `print_logs` por documento con `RecordPrint` y responde `{driver, urls}` (navegador) o `{driver, escpos}` (RawBT). Se registra al pedir la impresión (P-40). Trabajos: `original` → `customer` + `cash_copy`; `customer` → `customer` y, en `copy`, la copia de caja **sin registrar** (`PrintJobType::deferredTypes()`, P-48); `reprint` → `reprint`; `cash_report` (solo en rutas de caja). La copia diferida la registra el POS con `pos.sales.prints.copy` (`CashCopyRequest`: `printed` → `cash_copy`, `skipped` → `cash_copy_skipped`). La página de prueba ESC/POS acepta `?avance=` (se acota a 0–10).
 
 ### 8.2 Drivers en el cliente (`resources/js/printing`)
-`index.js`: `currentDriver()` / `setDriver()` (`localStorage['buza.printer.driver']`; si falta o falla, `browser`), `print(url, job, csrf)` (POST de impresión y despacho al driver) y `printPayload(payload)`.
+`index.js`: `currentDriver()` / `setDriver()` (`localStorage['buza.printer.driver']`; si falta o falla, `browser`), `pauseBetweenCopies(driver)` / `setPause()` (`buza.printer.pause.<driver>`; sin valor, `DRIVERS[driver].pause`: RawBT sí, navegador no), `feedLines()` / `setFeed()` (`buza.printer.feed`, 0–10, default 4), `print(url, job, csrf)` (POST de impresión con el avance, despacho al driver y devuelve la respuesta, con `copy` si el job es `customer`), `printPayload(payload)` (con RawBT lanza el intent de forma síncrona) y `recordCashCopy(url, outcome, driver, csrf)` (P-48).
 
 | Driver | Dispositivo | Cómo imprime | Impresión doble |
 |---|---|---|---|
@@ -432,7 +435,7 @@ Sin cambios de esquema en ventas: se agregan tablas de stock y listeners `Decrem
 | `rawbt` (`rawbt-driver.js`) | Tablet Android, Bluetooth | Navega a `intent:base64,<datos>#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;` con el base64 del servidor; RawBT imprime sin diálogo. | Un solo payload: cliente, corte, caja. |
 | `qztray` (futuro) | PC | WebSocket local de QZ Tray con datos raw ESC/POS. Requiere instalar QZ Tray y firmar peticiones con certificado propio. | Dos trabajos seguidos. |
 
-- Componentes Alpine: `printButton` (`<x-print-button :url job label>`: reimprimir en Ventas, imprimir corte en Caja/Cortes y en Administración), `printerSettings` (`/impresion`: elegir driver y página de prueba) y `posOrder` (tras cobrar llama `print(printUrl, 'original')` sin bloquear: la orden nueva ya está lista; al terminar o fallar cierra el panel y deja el aviso "Última venta" con folio, total, cambio y, si falló, el error para reimprimir desde Ventas. Cada impresión lleva un número para que una anterior que termine tarde no pise el estado de la actual).
+- Componentes Alpine: `printButton` (`<x-print-button :url job label>`: reimprimir en Ventas, imprimir corte en Caja/Cortes y en Administración), `printerSettings` (`/impresion`: elegir driver y página de prueba) y `posOrder` (tras cobrar llama `print(printUrl, 'original')` sin bloquear: la orden nueva ya está lista; al terminar o fallar cierra el panel y deja el aviso "Última venta" con folio, total, cambio y, si falló, el error para reimprimir desde Ventas. Cada impresión lleva un número para que una anterior que termine tarde no pise el estado de la actual). Con pausa (P-48), `posOrder` pide `customer`, guarda `copy` en memoria (`copySale`, `copyPayload`) y el panel espera: `printCopy()` llama `printPayload(copy)` antes de cualquier `await` y después `recordCashCopy(copyUrl, 'printed')`; `skipCopy()` registra `skipped`; `endSale()` cierra el panel. `printerSettings` agrega el interruptor de pausa y el avance (visible solo con RawBT) y manda `?avance=` a la página de prueba.
 - La petición de impresión tiene tope de 20 s (`AbortController`). Si falla la petición o el driver, se muestra el error; la venta ya quedó guardada (POS-08).
 - Fuera de alcance: iPad/iOS.
 

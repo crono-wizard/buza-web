@@ -37,6 +37,7 @@ class SalePrintController extends Controller
         return response()->json($printJob->handle(
             $request->user(), $anySale, $request->job(), $request->driver(),
             fn (PrintType $type) => route('admin.sales.ticket', [$anySale, 'tipo' => $type->slug()]),
+            $request->feed(),
         ));
     }
 }

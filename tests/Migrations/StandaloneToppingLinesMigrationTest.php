@@ -3,6 +3,7 @@
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 
 /*
  * P-47: the standalone topping lines migration changes only the structure
@@ -13,6 +14,14 @@ use Illuminate\Support\Facades\DB;
 afterEach(function () {
     Artisan::call('migrate:fresh');
 });
+
+/** Migrations from the one of P-47 on (later phases add more after it). */
+function stepsSinceStandaloneToppings(): int
+{
+    return collect(File::files(database_path('migrations')))
+        ->filter(fn (SplFileInfo $file) => $file->getFilename() >= '2026_12_10_000000')
+        ->count();
+}
 
 /** A sale of PAD with one ice cream line (+ an included topping), in the previous shape. Returns [sale, item, category]. */
 function previousShapeSale(): array
@@ -44,7 +53,7 @@ function standaloneRow(int $sale, int $line, array $overrides = []): array
 
 it('keeps every existing row as it was', function () {
     Artisan::call('migrate:fresh');
-    Artisan::call('migrate:rollback', ['--step' => 1]);
+    Artisan::call('migrate:rollback', ['--step' => stepsSinceStandaloneToppings()]);
     [$sale] = previousShapeSale();
     $before = [DB::table('sales')->get()->toArray(), DB::table('sale_items')->get()->toArray(), DB::table('sale_item_toppings')->get()->toArray()];
 
@@ -81,7 +90,7 @@ it('enforces the CHECKs of each line kind and of the standalone topping', functi
 
 it('rolls back and migrates again, and refuses to roll back while topping lines exist', function () {
     Artisan::call('migrate:fresh');
-    expect(Artisan::call('migrate:rollback', ['--step' => 1]))->toBe(0)
+    expect(Artisan::call('migrate:rollback', ['--step' => stepsSinceStandaloneToppings()]))->toBe(0)
         ->and(collect(DB::select("SHOW COLUMNS FROM sale_items WHERE Field = 'product_id'"))->first()->Null)->toBe('NO')
         ->and(Artisan::call('migrate'))->toBe(0)
         ->and(collect(DB::select("SHOW COLUMNS FROM sale_items WHERE Field = 'product_id'"))->first()->Null)->toBe('YES');
@@ -89,6 +98,6 @@ it('rolls back and migrates again, and refuses to roll back while topping lines 
     [$sale] = previousShapeSale();
     DB::table('sale_items')->insert(standaloneRow($sale, 2));
 
-    expect(fn () => Artisan::call('migrate:rollback', ['--step' => 1]))->toThrow(RuntimeException::class, 'hay ventas con toppings sueltos');
+    expect(fn () => Artisan::call('migrate:rollback', ['--step' => stepsSinceStandaloneToppings()]))->toThrow(RuntimeException::class, 'hay ventas con toppings sueltos');
     expect(DB::table('sale_items')->where('kind', 'topping')->count())->toBe(1);
 });
