@@ -694,7 +694,7 @@ La cantidad de extras por categoría es el conteo de filas `kind='extra'`.
 | Columna | Tipo | Nulo | Notas |
 |---|---|---|---|
 | id | BIGINT UNSIGNED | no | PK |
-| type | VARCHAR(20) | no | `CHECK (type IN ('customer','cash_copy','reprint','cash_report','manual_pad'))` |
+| type | VARCHAR(20) | no | `CHECK (type IN ('customer','cash_copy','cash_copy_skipped','reprint','cash_report','manual_pad'))`. `cash_copy_skipped` = copia de caja omitida tras la pausa (P-48). |
 | driver | VARCHAR(10) | no | `CHECK (driver IN ('browser','rawbt','qztray','pdf'))` |
 | sale_id | BIGINT UNSIGNED | sí | FK `sales` |
 | cash_session_id | BIGINT UNSIGNED | sí | FK `cash_sessions` |
@@ -835,6 +835,7 @@ La tabla `logs` legacy no se migra (su retención de 12 meses la haría casi irr
 
 - Migraciones `2026_12_05_000000..000003`: `settings`, `cash_sessions` + `cash_movements`, `sales` + `sale_items` + `sale_item_toppings`, `cash_session_adjustments`, con los `CHECK` de este documento.
 - Migración `2026_12_06_000000`: `print_logs` (tipos, drivers y exactamente una referencia: venta o sesión de caja), sin `manual_folio_batch_id` por ahora.
+- Migración `2026_12_11_000000_add_cash_copy_skipped_print_type` (P-48): agrega `cash_copy_skipped` al `CHECK` de `print_logs.type`; solo estructura. Su reversión falla mientras existan filas `cash_copy_skipped`.
 - `cash_sessions.open_scope_key` es columna generada `STORED` (`IF(closed_at IS NULL, scope_key, NULL)`) con `UNIQUE`.
 - `sales.manual_folio_batch_id` se crea sin FK; la FK llega con la tabla de talonarios.
 - `sales.idempotency_key` `CHAR(36)` `UNIQUE` (POS-09).
