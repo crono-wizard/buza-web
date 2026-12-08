@@ -22,9 +22,14 @@ beforeEach(function () {
     $this->actingAs($this->pos->staff);
 });
 
-function printSale(int $saleId, string $job, string $driver = 'browser')
+function printSale(int $saleId, string $job, string $driver = 'browser', array $extra = [])
 {
-    return test()->postJson(gestion("/ventas/{$saleId}/impresiones"), ['job' => $job, 'driver' => $driver]);
+    return test()->postJson(gestion("/ventas/{$saleId}/impresiones"), ['job' => $job, 'driver' => $driver, ...$extra]);
+}
+
+function recordCopy(int $saleId, string $outcome, string $driver = 'rawbt')
+{
+    return test()->postJson(gestion("/ventas/{$saleId}/impresiones/copia"), ['outcome' => $outcome, 'driver' => $driver]);
 }
 
 describe('after charging (TIC-02, HU-08, HU-09)', function () {
@@ -38,6 +43,7 @@ describe('after charging (TIC-02, HU-08, HU-09)', function () {
 
         $sale = Sale::where('folio', $response->json('folio'))->sole();
         expect($response->json('printUrl'))->toBe(route('pos.sales.prints.store', $sale))
+            ->and($response->json('copyUrl'))->toBe(route('pos.sales.prints.copy', $sale))
             ->and($response->json('ticketUrl'))->toBe(route('pos.sales.ticket', $sale))
             ->and(PrintLog::count())->toBe(0);   // recorded when the device asks to print
     });
@@ -71,6 +77,86 @@ describe('after charging (TIC-02, HU-08, HU-09)', function () {
             ->and($bytes)->toContain("Atendi\xA2: Cajera Ana")->not->toContain('Atendió')
             ->and(PrintLog::pluck('driver')->all())->toBe([PrintDriver::RawBt, PrintDriver::RawBt]);
     });
+});
+
+describe('pause between ticket and copia de caja (P-48)', function () {
+    it('sends and records only the customer ticket, with the copy for later in the browser', function () {
+        printSale($this->sale->id, 'customer')->assertOk()->assertExactJson([
+            'driver' => 'browser',
+            'urls' => [route('pos.sales.ticket', [$this->sale, 'tipo' => 'cliente'])],
+            'copy' => ['driver' => 'browser', 'urls' => [route('pos.sales.ticket', [$this->sale, 'tipo' => 'caja'])]],
+        ]);
+
+        expect(PrintLog::sole()->only(['type', 'driver', 'sale_id']))
+            ->toBe(['type' => PrintType::Customer, 'driver' => PrintDriver::Browser, 'sale_id' => $this->sale->id]);
+    });
+
+    it('sends the customer ticket and the copy to RawBT as two payloads with their feed', function () {
+        $response = printSale($this->sale->id, 'customer', 'rawbt', ['feed' => 6])->assertOk()->assertJsonPath('copy.driver', 'rawbt');
+
+        $customer = base64_decode($response->json('escpos'), true);
+        $copy = base64_decode($response->json('copy.escpos'), true);
+        expect($customer)->toContain('Folio: PAD-000001')->not->toContain('CAJA  PAD-000001')
+            ->and(substr_count($customer, "\x1bd\x06\x1dV"))->toBe(1)
+            ->and($copy)->toContain('CAJA  PAD-000001')->not->toContain('Folio: PAD-000001')
+            ->and(substr_count($copy, "\x1bd\x06\x1dV"))->toBe(1)
+            ->and(PrintLog::pluck('type')->all())->toBe([PrintType::Customer]);
+    });
+
+    it('records the copy when the POS prints it', function () {
+        printSale($this->sale->id, 'customer', 'rawbt');
+
+        recordCopy($this->sale->id, 'printed')->assertOk()->assertExactJson(['recorded' => 'cash_copy']);
+
+        expect(PrintLog::orderBy('id')->get()->map(fn (PrintLog $log) => [$log->type, $log->driver, $log->sale_id, $log->user_id])->all())->toBe([
+            [PrintType::Customer, PrintDriver::RawBt, $this->sale->id, $this->pos->staff->id],
+            [PrintType::CashCopy, PrintDriver::RawBt, $this->sale->id, $this->pos->staff->id],
+        ]);
+    });
+
+    it('records a skipped copy', function () {
+        recordCopy($this->sale->id, 'skipped', 'browser')->assertOk()->assertExactJson(['recorded' => 'cash_copy_skipped']);
+
+        expect(PrintLog::sole()->only(['type', 'driver', 'sale_id', 'user_id']))->toBe([
+            'type' => PrintType::CashCopySkipped, 'driver' => PrintDriver::Browser, 'sale_id' => $this->sale->id, 'user_id' => $this->pos->staff->id,
+        ])->and(PrintType::CashCopySkipped->label())->toBe('Copia de caja omitida');
+    });
+
+    it('rejects an unknown outcome or driver without recording', function (array $data, string $field) {
+        $this->postJson(gestion("/ventas/{$this->sale->id}/impresiones/copia"), $data)->assertUnprocessable()->assertJsonValidationErrors($field);
+
+        expect(PrintLog::count())->toBe(0);
+    })->with([
+        'outcome' => [['outcome' => 'lost', 'driver' => 'rawbt'], 'outcome'],
+        'no outcome' => [['driver' => 'rawbt'], 'outcome'],
+        'driver' => [['outcome' => 'printed', 'driver' => 'fax'], 'driver'],
+    ]);
+
+    it('hides the copy of a sale of another branch (RNF-13)', function () {
+        $other = Branch::factory()->create(['code' => 'REF']);
+        $this->actingAs(User::factory()->forBranches($other)->create());
+
+        recordCopy($this->sale->id, 'skipped')->assertNotFound();
+        expect(PrintLog::count())->toBe(0);
+    });
+
+    it('keeps sending both parts together for the original', function () {
+        $bytes = base64_decode(printSale($this->sale->id, 'original', 'rawbt', ['feed' => 2])->assertJsonMissingPath('copy')->json('escpos'), true);
+
+        expect(substr_count($bytes, "\x1bd\x02\x1dV"))->toBe(2);
+    });
+
+    it('feeds 4 lines when the device sends no feed', function () {
+        $bytes = base64_decode(printSale($this->sale->id, 'reprint', 'rawbt')->json('escpos'), true);
+
+        expect($bytes)->toEndWith("\x1bd\x04\x1dVA\x03");
+    });
+
+    it('rejects a feed outside 0..10', function (mixed $feed) {
+        printSale($this->sale->id, 'original', 'rawbt', ['feed' => $feed])->assertUnprocessable()->assertJsonValidationErrors('feed');
+
+        expect(PrintLog::count())->toBe(0);
+    })->with([-1, 11, 'x', 2.5]);
 });
 
 describe('reprint (TIC-03, HU-10)', function () {
@@ -162,3 +248,11 @@ it('accepts only known types and drivers (CHECK)', function (array $values) {
         'type' => 'reprint', 'driver' => 'browser', 'user_id' => $this->pos->staff->id, 'created_at' => now(), 'sale_id' => $this->sale->id, ...$values,
     ]))->toThrow(QueryException::class);
 })->with([[['type' => 'email']], [['driver' => 'fax']]]);
+
+it('accepts every print type of the enum (CHECK)', function (PrintType $type) {
+    DB::table('print_logs')->insert([
+        'type' => $type->value, 'driver' => 'rawbt', 'user_id' => $this->pos->staff->id, 'created_at' => now(), 'sale_id' => $this->sale->id,
+    ]);
+
+    expect(PrintLog::sole()->type)->toBe($type);
+})->with(PrintType::cases());

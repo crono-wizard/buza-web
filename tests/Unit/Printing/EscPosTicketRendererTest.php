@@ -120,6 +120,29 @@ describe('ESC/POS bytes', function () {
             ->and(strpos($bytes, 'REIMPRESI'))->toBeLessThan(strpos($bytes, 'CAJA  PAD-000123'));
     });
 
+    it('feeds 4 lines before the cut by default (P-48)', function () {
+        expect(escPosRenderer()->render(sampleDocument()))->toEndWith("\x1ba\x00\x1bd\x04\x1dVA\x03");
+    });
+
+    it('feeds the given lines before the cut (P-48)', function (int $feed, string $tail) {
+        expect(escPosRenderer()->render(sampleDocument(), $feed))->toEndWith($tail);
+    })->with([
+        'none' => [0, "\x1ba\x00\x1dVA\x03"],
+        'one line (LF)' => [1, "\x1ba\x00\n\x1dVA\x03"],
+        'seven (ESC d 7)' => [7, "\x1ba\x00\x1bd\x07\x1dVA\x03"],
+        'maximum' => [EscPosTicketRenderer::MAX_FEED, "\x1ba\x00\x1bd\x0a\x1dVA\x03"],
+    ]);
+
+    it('feeds after every document of a payload (P-48)', function () {
+        $renderer = escPosRenderer();
+        $documents = [sampleDocument(), sampleDocument(58, [TicketBlock::text('CAJA  PAD-000123')])];
+        $bytes = base64_decode($renderer->base64($documents, 6), true);
+
+        expect($bytes)->toBe($renderer->renderMany($documents, 6))
+            ->and(substr_count($bytes, "\x1bd\x06\x1dV"))->toBe(2)
+            ->and(substr_count($bytes, "\x1dV"))->toBe(2);
+    });
+
     it('replaces signs outside the code page', function () {
         expect(TicketBlock::row('Descuento', '−$5.00')->right)->toBe('-$5.00')
             ->and(TicketBlock::text("Natural · Grande\nNota  ")->text)->toBe('Natural - Grande Nota')
