@@ -233,7 +233,8 @@ Grupo base de la app: `auth` y `gestion.session` (que incluye el 2FA de admin cu
 | GET | `/ventas/{sale}` | `pos.sales.show` |
 | GET | `/ventas/{sale}/ticket` | `pos.sales.ticket` (HTML, `?tipo=cliente|caja|reimpresion`, default `reimpresion`; sin efectos) |
 | POST | `/ventas/{sale}/impresiones` | `pos.sales.prints.store` (JSON `{job: original|customer|reprint, driver: browser|rawbt, feed?: 0..10}`; registra `print_logs` y responde URLs HTML o ESC/POS base64; con `customer`, además `copy` sin registrar, P-48) |
-| POST | `/ventas/{sale}/impresiones/copia` | `pos.sales.prints.copy` (JSON `{outcome: printed|skipped, driver}`; registra `cash_copy` o `cash_copy_skipped`, P-48) |
+| GET | `/ventas/{sale}/impresiones/copia` | `pos.sales.prints.copy.show` (`?driver=&feed=`; la copia de caja pendiente tras una recarga, sin registrar; 409 si ya está registrada, P-48) |
+| POST | `/ventas/{sale}/impresiones/copia` | `pos.sales.prints.copy` (JSON `{outcome: printed|skipped, driver}`; registra `cash_copy` o `cash_copy_skipped` una sola vez por venta, 409 si ya estaba, P-48) |
 | POST | `/ventas/{sale}/anular` | `pos.sales.void` |
 | GET | `/caja` | `pos.cash.current` (corte en curso, movimientos y cierre) |
 | POST | `/caja/abrir` | `pos.cash.open` |

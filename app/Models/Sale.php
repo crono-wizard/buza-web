@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\DiscountType;
 use App\Enums\PaymentMethod;
+use App\Enums\PrintType;
 use App\Enums\SaleStatus;
 use App\Models\Concerns\BelongsToBranch;
 use App\Models\Scopes\BranchScope;
@@ -101,6 +102,12 @@ class Sale extends Model
     public function printLogs(): HasMany
     {
         return $this->hasMany(PrintLog::class);
+    }
+
+    /** P-48: the copia de caja was already printed or skipped (recorded in print_logs). */
+    public function hasCashCopyRecorded(): bool
+    {
+        return $this->printLogs()->whereIn('type', [PrintType::CashCopy, PrintType::CashCopySkipped])->exists();
     }
 
     /**

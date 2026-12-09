@@ -12,7 +12,7 @@
  * (this.product, this.topping...): build CSP de Alpine, sin expresiones inline.
  */
 
-import { pauseBetweenCopies, print, printPayload, recordCashCopy } from '../printing/index.js';
+import { currentDriver, fetchCashCopy, pauseBetweenCopies, print, printPayload, recordCashCopy } from '../printing/index.js';
 
 const MONEY = /^\d{1,8}(\.\d{1,2})?$/;
 
@@ -145,10 +145,14 @@ export default () => ({
     printJob: 0,
     lastSale: null,
     // Pausa entre ticket y copia de caja (P-48): venta en pausa, copia ya recibida del servidor.
+    // Las ventas se comparan por folio: Alpine devuelve proxies, nunca el mismo objeto.
     copySale: null,
     copyPayload: null,
     copyBusy: false,
     copyError: '',
+    // Copia pendiente tras una recarga: se pide de nuevo al servidor.
+    copyLoading: false,
+    copyLoadError: '',
 
     discountOptions: [
         { value: 'none', label: 'Sin descuento' },
@@ -178,6 +182,9 @@ export default () => ({
         this.csrf = this.$el.dataset.csrf;
         this.tabId = this.tabs[0]?.id ?? null;
         this.resetDraft();
+        if (data.pendingCopy) {
+            this.resumeCopy(data.pendingCopy);
+        }
     },
 
     // ----- Pestañas por categoría (POS-12) -----
@@ -848,7 +855,7 @@ export default () => ({
         this.copyPayload = null;
         try {
             const payload = await this.sendToPrinter(sale.printUrl, pause ? 'customer' : 'original', this.csrf);
-            if (pause && payload?.copy && this.copySale === sale) {
+            if (pause && payload?.copy && job === this.printJob) {
                 this.copyPayload = payload.copy;
             }
         } catch (error) {
@@ -897,36 +904,99 @@ export default () => ({
         }
         try {
             await this.recordCopy(sale.copyUrl, 'printed', payload.driver, this.csrf);
-        } catch {
-            this.printError = `La copia de caja de la venta ${sale.folio} se imprimió pero no quedó registrada.`;
+        } catch (error) {
+            // 409: otra pestaña ya la registró; no hay nada que avisar.
+            if (!error?.alreadyRecorded) {
+                this.printError = `La copia de caja de la venta ${sale.folio} se imprimió pero no quedó registrada.`;
+            }
         }
         this.endSale(sale);
     },
 
-    /** "Omitir copia": se registra la omisión; si falla, el panel sigue para reintentar. */
+    /**
+     * "Omitir copia": se registra la omisión; si falla, el panel sigue para
+     * reintentar. También se ofrece si la copia no se pudo preparar tras una recarga.
+     */
     async skipCopy() {
-        if (!this.awaitingCopy || this.copyBusy) {
+        if (!(this.awaitingCopy || this.copyLoadFailed) || this.copyBusy) {
             return;
         }
         const sale = this.copySale;
         this.copyBusy = true;
         this.copyError = '';
         try {
-            await this.recordCopy(sale.copyUrl, 'skipped', this.copyPayload.driver, this.csrf);
+            await this.recordCopy(sale.copyUrl, 'skipped', this.copyPayload?.driver ?? this.deviceDriver(), this.csrf);
             this.endSale(sale);
         } catch (error) {
+            if (error?.alreadyRecorded) {
+                this.endSale(sale);
+                return;
+            }
             this.copyError = error.message || 'No se pudo registrar la omisión. Inténtalo de nuevo.';
             this.copyBusy = false;
         }
     },
 
+    /**
+     * Tras una recarga en la pausa (Chrome puede descartar la pestaña al abrir
+     * RawBT), el servidor manda la venta con la copia pendiente: se vuelve a
+     * mostrar el panel y se pide la copia con el driver de este dispositivo.
+     */
+    resumeCopy(pending) {
+        this.result = pending;
+        this.lastSale = { folio: pending.folio, total: pending.total, change: pending.change };
+        this.copySale = pending;
+        return this.loadCopy();
+    },
+
+    retryCopy() {
+        if (!this.copyLoadFailed || this.copyBusy) {
+            return Promise.resolve();
+        }
+        return this.loadCopy();
+    },
+
+    /** Pide la copia pendiente; si ya quedó registrada (409, otra pestaña), cierra el panel. */
+    async loadCopy() {
+        const job = ++this.printJob;
+        const sale = this.copySale;
+        this.copyPayload = null;
+        this.copyLoading = true;
+        this.copyLoadError = '';
+        this.copyError = '';
+        try {
+            const payload = await this.fetchCopy(sale.copyPayloadUrl, this.csrf);
+            if (job === this.printJob) {
+                this.copyPayload = payload;
+            }
+        } catch (error) {
+            if (job === this.printJob) {
+                if (error?.alreadyRecorded) {
+                    this.endSale(sale);
+                } else {
+                    this.copyLoadError = error?.message || 'No se pudo preparar la copia de caja.';
+                }
+            }
+        } finally {
+            if (job === this.printJob) {
+                this.copyLoading = false;
+            }
+        }
+    },
+
+    isCopySale(sale) {
+        return this.copySale !== null && this.copySale.folio === sale.folio;
+    },
+
     /** Termina la impresión de una venta: cierra la pausa y el panel si siguen siendo de ella. */
     endSale(sale) {
-        if (this.copySale === sale) {
+        if (this.isCopySale(sale)) {
             this.copySale = null;
             this.copyPayload = null;
             this.copyBusy = false;
             this.copyError = '';
+            this.copyLoading = false;
+            this.copyLoadError = '';
         }
         if (this.result?.folio === sale.folio) {
             this.result = null;
@@ -946,6 +1016,14 @@ export default () => ({
         return recordCashCopy(url, outcome, driver, csrf);
     },
 
+    fetchCopy(url, csrf) {
+        return fetchCashCopy(url, csrf);
+    },
+
+    deviceDriver() {
+        return currentDriver();
+    },
+
     pauseEnabled() {
         return pauseBetweenCopies();
     },
@@ -961,6 +1039,10 @@ export default () => ({
 
     get hasCopyError() {
         return this.copyError !== '';
+    },
+
+    get copyLoadFailed() {
+        return this.copyLoadError !== '';
     },
 
     get copyButtonText() {
@@ -984,6 +1066,9 @@ export default () => ({
     },
 
     get resultStatusText() {
+        if (this.copyLoading) {
+            return 'Preparando copia de caja…';
+        }
         if (this.awaitingCopy) {
             return 'Corta el ticket y toca Imprimir copia';
         }
