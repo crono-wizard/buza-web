@@ -159,6 +159,83 @@ describe('pause between ticket and copia de caja (P-48)', function () {
     })->with([-1, 11, 'x', 2.5]);
 });
 
+describe('copia de caja once per sale and again after a reload (P-48)', function () {
+    function copyPayload(int $saleId, array $query = ['driver' => 'rawbt'])
+    {
+        return test()->getJson(gestion("/ventas/{$saleId}/impresiones/copia?".http_build_query($query)));
+    }
+
+    it('sends the pending copy again with the device driver and feed, without recording it', function () {
+        printSale($this->sale->id, 'customer', 'rawbt');
+
+        $bytes = base64_decode(copyPayload($this->sale->id, ['driver' => 'rawbt', 'feed' => 6])->assertOk()->assertJsonPath('driver', 'rawbt')->json('escpos'), true);
+        copyPayload($this->sale->id, ['driver' => 'browser'])->assertOk()->assertExactJson([
+            'driver' => 'browser', 'urls' => [route('pos.sales.ticket', [$this->sale, 'tipo' => 'caja'])],
+        ]);
+
+        expect($bytes)->toContain('CAJA  PAD-000001')->not->toContain('Folio: PAD-000001')
+            ->and(substr_count($bytes, "\x1bd\x06\x1dV"))->toBe(1)
+            ->and(PrintLog::pluck('type')->all())->toBe([PrintType::Customer]);
+    });
+
+    it('answers 409 for the copy once it is recorded', function (string $how) {
+        ($how === 'original' ? printSale($this->sale->id, 'original', 'rawbt') : recordCopy($this->sale->id, $how))->assertOk();
+        $logs = PrintLog::count();
+
+        copyPayload($this->sale->id)->assertStatus(409)->assertJson(['message' => 'La copia de caja de esta venta ya quedó registrada.']);
+        expect(PrintLog::count())->toBe($logs);
+    })->with(['printed', 'skipped', 'printed with the original' => 'original']);
+
+    it('records the copy only once when two tabs send it (409)', function (string $first, string $second) {
+        printSale($this->sale->id, 'customer', 'rawbt');
+
+        recordCopy($this->sale->id, $first)->assertOk();
+        recordCopy($this->sale->id, $second)->assertStatus(409)->assertJson(['message' => 'La copia de caja de esta venta ya quedó registrada.']);
+
+        expect(PrintLog::orderBy('id')->pluck('type')->all())
+            ->toBe([PrintType::Customer, $first === 'printed' ? PrintType::CashCopy : PrintType::CashCopySkipped]);
+    })->with([
+        'printed twice' => ['printed', 'printed'],
+        'printed, then skipped' => ['printed', 'skipped'],
+        'skipped, then printed' => ['skipped', 'printed'],
+    ]);
+
+    it('answers 409 to the copy of a sale printed with the original', function () {
+        printSale($this->sale->id, 'original', 'rawbt');
+
+        recordCopy($this->sale->id, 'skipped')->assertStatus(409);
+        expect(PrintLog::pluck('type')->all())->toBe([PrintType::Customer, PrintType::CashCopy]);
+    });
+
+    it('still records the copy after a reprint', function () {
+        printSale($this->sale->id, 'customer', 'rawbt');
+        printSale($this->sale->id, 'reprint', 'rawbt');
+
+        recordCopy($this->sale->id, 'printed')->assertOk();
+    });
+
+    it('rejects an unknown driver or feed without answering the copy', function (array $query, string $field) {
+        copyPayload($this->sale->id, $query)->assertUnprocessable()->assertJsonValidationErrors($field);
+    })->with([
+        'no driver' => [[], 'driver'],
+        'driver' => [['driver' => 'fax'], 'driver'],
+        'feed' => [['driver' => 'rawbt', 'feed' => 11], 'feed'],
+    ]);
+
+    it('hides the copy of a sale of another branch (RNF-13)', function () {
+        $other = Branch::factory()->create(['code' => 'REF']);
+        $this->actingAs(User::factory()->forBranches($other)->create());
+
+        copyPayload($this->sale->id)->assertNotFound();
+    });
+
+    it('requires login', function () {
+        auth()->logout();
+
+        copyPayload($this->sale->id)->assertUnauthorized();
+    });
+});
+
 describe('reprint (TIC-03, HU-10)', function () {
     it('records a reprint with the user who asked', function () {
         printSale($this->sale->id, 'reprint')->assertOk()

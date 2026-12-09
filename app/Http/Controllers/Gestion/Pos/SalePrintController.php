@@ -2,9 +2,10 @@
 
 namespace App\Http\Controllers\Gestion\Pos;
 
-use App\Actions\Printing\RecordPrint;
+use App\Actions\Printing\RecordCashCopy;
 use App\Enums\PrintType;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Printing\CashCopyPayloadRequest;
 use App\Http\Requests\Printing\CashCopyRequest;
 use App\Http\Requests\Printing\PrintRequest;
 use App\Models\Sale;
@@ -16,11 +17,13 @@ use Illuminate\Http\Response;
 
 /**
  * Tickets of a sale of the active branch (TIC-01..04): HTML page, print
- * requests and the copia de caja printed or skipped after the pause (P-48).
- * {sale} is resolved through BranchScope.
+ * requests and the copia de caja printed or skipped after the pause (P-48),
+ * once per sale (409 when already recorded). {sale} is resolved through BranchScope.
  */
 class SalePrintController extends Controller
 {
+    private const ALREADY_RECORDED = 'La copia de caja de esta venta ya quedó registrada.';
+
     /** HTML of one document (?tipo=cliente|caja|reimpresion, default reimpresion). No side effects. */
     public function show(Sale $sale, SaleDocuments $documents, HtmlTicketRenderer $html): Response
     {
@@ -39,10 +42,23 @@ class SalePrintController extends Controller
         ));
     }
 
-    /** P-48: the POS printed (or skipped) the copia de caja it already had; only recorded here. */
-    public function copy(CashCopyRequest $request, Sale $sale, RecordPrint $recordPrint): JsonResponse
+    /** P-48: the copia de caja again, for the POS that reloaded during the pause. No side effects. */
+    public function copyPayload(CashCopyPayloadRequest $request, Sale $sale, PrintJob $printJob): JsonResponse
     {
-        $recordPrint->handle($request->user(), $sale, $request->type(), $request->driver());
+        abort_if($sale->hasCashCopyRecorded(), 409, self::ALREADY_RECORDED);
+
+        return response()->json($printJob->deferredPayload(
+            $sale, $request->driver(),
+            fn (PrintType $type) => route('pos.sales.ticket', [$sale, 'tipo' => $type->slug()]),
+            $request->feed(),
+        ));
+    }
+
+    /** P-48: the POS printed (or skipped) the copia de caja it already had; only recorded here. */
+    public function copy(CashCopyRequest $request, Sale $sale, RecordCashCopy $recordCashCopy): JsonResponse
+    {
+        $log = $recordCashCopy->handle($request->user(), $sale, $request->type(), $request->driver());
+        abort_if($log === null, 409, self::ALREADY_RECORDED);
 
         return response()->json(['recorded' => $request->type()->value]);
     }
