@@ -61,6 +61,17 @@ class PrintJob
     }
 
     /**
+     * P-48: the copia de caja of a customer job, asked again after a reload. Not recorded.
+     *
+     * @param  Closure(PrintType): string  $htmlUrl
+     * @return array{driver: string, urls?: list<string>, escpos?: string}
+     */
+    public function deferredPayload(Sale $sale, PrintDriver $driver, Closure $htmlUrl, int $feed = EscPosTicketRenderer::DEFAULT_FEED): array
+    {
+        return $this->payload($sale, PrintJobType::Customer->deferredTypes(), $driver, $htmlUrl, $feed);
+    }
+
+    /**
      * @param  list<PrintType>  $types
      * @return array{driver: string, urls?: list<string>, escpos?: string}
      */

@@ -2,12 +2,16 @@
  * POS con pausa entre ticket y copia de caja (P-48): al cobrar sale solo el
  * ticket cliente; el panel espera "Imprimir copia" (el intent sale en el mismo
  * click, antes de cualquier await) u "Omitir copia"; luego, orden nueva.
+ * El componente corre dentro del proxy reactivo real de Alpine, como en el
+ * navegador (support/alpine.js). Tras una recarga en la pausa, el servidor
+ * manda la venta pendiente y el POS vuelve a pedir la copia.
  * Ejecutar: npm run test:js
  */
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import posOrder from '../../resources/js/components/posOrder.js';
+import { reactive } from './support/alpine.js';
 
 const originalFetch = globalThis.fetch;
 const originalWindow = globalThis.window;
@@ -25,7 +29,7 @@ function deferred() {
 
 const COPY = { driver: 'rawbt', escpos: 'Q0FKQQ==' };
 
-/** Componente con pausa; ticket cliente en jobs, copias en copies, registros en records. */
+/** Componente con pausa, dentro del proxy de Alpine; ticket cliente en jobs, copias en copies, registros en records. */
 function pos({ pause = true } = {}) {
     const component = posOrder();
     component.csrf = 'token';
@@ -50,7 +54,7 @@ function pos({ pause = true } = {}) {
         component.records.push({ url, outcome, driver, csrf, ...pending });
         return pending.promise;
     };
-    return component;
+    return reactive(component);
 }
 
 function addLine(component) {
@@ -58,6 +62,33 @@ function addLine(component) {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+const intent = (base64) => `intent:base64,${base64}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;`;
+
+/** Tablet con RawBT (pausa por defecto) y localStorage en memoria. */
+function rawbtDevice() {
+    const storage = new Map([['buza.printer.driver', 'rawbt']]);
+    globalThis.window = {
+        location: { href: '' },
+        localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) },
+    };
+}
+
+function json(status, body) {
+    return { ok: status >= 200 && status < 300, status, json: async () => body };
+}
+
+/** Servidor simulado: cada petición queda en calls; route(method, url, body) responde. */
+function server(route) {
+    const calls = [];
+    globalThis.fetch = async (url, init = {}) => {
+        const method = init.method ?? 'GET';
+        const body = init.body ? JSON.parse(init.body) : null;
+        calls.push({ method, url, body });
+        return route(method, url, body);
+    };
+    return calls;
+}
 
 /** Cobra y deja la venta en la pausa (ticket cliente impreso, copia recibida). */
 async function chargeAndPause(component) {
@@ -298,5 +329,186 @@ describe('without pause', () => {
         assert.equal(component.awaitingCopy, false);
         assert.equal(component.hasResult, false);
         assert.equal(component.records.length, 0);
+    });
+});
+
+describe('real flow in the browser (Alpine proxy, real printing module and RawBT driver)', () => {
+    const SALE = {
+        folio: 'PAD-000007',
+        total: '80.00',
+        change: '20.00',
+        printUrl: '/ventas/7/impresiones',
+        copyUrl: '/ventas/7/impresiones/copia',
+        nextKey: 'k8',
+        nextFolio: 'PAD-000008',
+    };
+
+    function realPos() {
+        const component = posOrder();
+        component.csrf = 'token';
+        component.storeUrl = '/ventas';
+        component.idempotencyKey = 'k7';
+        component.lines = [{ uid: 1, productId: 1, sizeId: 1, mode: 'none', included: [], extras: [], note: '', cents: 8000 }];
+        return reactive(component);
+    }
+
+    it('shows the pause panel after the customer ticket intent and prints the copy on tap', async () => {
+        rawbtDevice();
+        const calls = server((method, url) => {
+            if (url === '/ventas') {
+                return json(201, SALE);
+            }
+            if (url === SALE.printUrl) {
+                return json(200, { driver: 'rawbt', escpos: 'VElDS0VU', copy: COPY });
+            }
+            return json(200, { recorded: 'cash_copy' });
+        });
+        const component = realPos();
+
+        await component.charge();
+        await settle();
+
+        assert.deepEqual(calls[1], { method: 'POST', url: SALE.printUrl, body: { job: 'customer', driver: 'rawbt', feed: 4 } });
+        assert.equal(globalThis.window.location.href, intent('VElDS0VU'));
+        assert.equal(component.hasResult, true);
+        assert.equal(component.awaitingCopy, true);
+        assert.equal(component.resultStatusText, 'Corta el ticket y toca Imprimir copia');
+        assert.equal(component.canCloseResult, false);
+
+        const clicked = component.printCopy();
+        assert.equal(globalThis.window.location.href, intent(COPY.escpos));
+        await clicked;
+
+        assert.deepEqual(calls[2], { method: 'POST', url: SALE.copyUrl, body: { outcome: 'printed', driver: 'rawbt' } });
+        assert.equal(component.hasResult, false);
+        assert.equal(component.canCloseResult, true);
+        assert.equal(component.hasPrintError, false);
+    });
+
+    it('closes the panel quietly when another tab already recorded the copy (409)', async () => {
+        rawbtDevice();
+        server((method, url) => {
+            if (url === '/ventas') {
+                return json(201, SALE);
+            }
+            if (url === SALE.printUrl) {
+                return json(200, { driver: 'rawbt', escpos: 'VElDS0VU', copy: COPY });
+            }
+            return json(409, { message: 'La copia de caja de esta venta ya quedó registrada.' });
+        });
+        const component = realPos();
+        await component.charge();
+        await settle();
+
+        await component.printCopy();
+
+        assert.equal(component.hasResult, false);
+        assert.equal(component.awaitingCopy, false);
+        assert.equal(component.hasPrintError, false);
+    });
+});
+
+describe('after a reload during the pause', () => {
+    const PENDING = {
+        folio: 'PAD-000007',
+        total: '80.00',
+        change: '20.00',
+        copyUrl: '/ventas/7/impresiones/copia',
+        copyPayloadUrl: '/ventas/7/impresiones/copia',
+    };
+    const originalDocument = globalThis.document;
+
+    afterEach(() => {
+        globalThis.document = originalDocument;
+    });
+
+    /** Carga el POS de nuevo, como tras descartar la pestaña: init() con los datos de la página. */
+    function reloadPos(pendingCopy) {
+        const data = { tabs: [], products: [], sizes: [], modes: [], categories: [], toppings: [], discountCap: null, storeUrl: '/ventas', idempotencyKey: 'k9', nextFolio: 'PAD-000008', pendingCopy };
+        globalThis.document = { ...originalDocument, getElementById: (id) => (id === 'pos-data' ? { textContent: JSON.stringify(data) } : null) };
+        const component = reactive(posOrder());
+        component.$el = { dataset: { csrf: 'token' } };
+        component.init();
+        return component;
+    }
+
+    it('shows the panel again and asks the server for the copy with this device driver and feed', async () => {
+        rawbtDevice();
+        globalThis.window.localStorage.setItem('buza.printer.feed', '6');
+        const calls = server((method) => (method === 'GET' ? json(200, COPY) : json(200, { recorded: 'cash_copy' })));
+
+        const component = reloadPos(PENDING);
+
+        assert.equal(component.hasResult, true);
+        assert.equal(component.resultFolio, 'PAD-000007');
+        assert.equal(component.resultStatusText, 'Preparando copia de caja…');
+        assert.equal(component.canCloseResult, false);
+        await settle();
+
+        assert.deepEqual(calls[0], { method: 'GET', url: '/ventas/7/impresiones/copia?driver=rawbt&feed=6', body: null });
+        assert.equal(component.awaitingCopy, true);
+        assert.equal(component.resultStatusText, 'Corta el ticket y toca Imprimir copia');
+        assert.match(component.lastSaleText, /^Última venta PAD-000007 · \$80\.00 · Cambio \$20\.00$/);
+
+        const clicked = component.printCopy();
+        assert.equal(globalThis.window.location.href, intent(COPY.escpos));
+        await clicked;
+
+        assert.deepEqual(calls[1], { method: 'POST', url: PENDING.copyUrl, body: { outcome: 'printed', driver: 'rawbt' } });
+        assert.equal(component.hasResult, false);
+    });
+
+    it('offers retry and skip when the copy cannot be prepared', async () => {
+        rawbtDevice();
+        let status = 500;
+        const calls = server((method) => (method === 'GET' ? json(status, COPY) : json(200, { recorded: 'cash_copy_skipped' })));
+        const component = reloadPos(PENDING);
+        await settle();
+
+        assert.equal(component.copyLoadFailed, true);
+        assert.equal(component.copyLoadError, 'No se pudo preparar la copia de caja.');
+        assert.equal(component.awaitingCopy, false);
+        assert.equal(component.hasResult, true);
+
+        status = 200;
+        await component.retryCopy();
+        assert.equal(component.copyLoadFailed, false);
+        assert.equal(component.awaitingCopy, true);
+        assert.equal(calls.filter((call) => call.method === 'GET').length, 2);
+    });
+
+    it('records the skip with the device driver when the copy could not be prepared', async () => {
+        rawbtDevice();
+        const calls = server((method) => (method === 'GET' ? json(500, {}) : json(200, { recorded: 'cash_copy_skipped' })));
+        const component = reloadPos(PENDING);
+        await settle();
+
+        await component.skipCopy();
+
+        assert.deepEqual(calls[1], { method: 'POST', url: PENDING.copyUrl, body: { outcome: 'skipped', driver: 'rawbt' } });
+        assert.equal(component.hasResult, false);
+        assert.equal(component.canCloseResult, true);
+    });
+
+    it('closes the panel when the copy was already recorded in another tab (409)', async () => {
+        rawbtDevice();
+        server(() => json(409, { message: 'La copia de caja de esta venta ya quedó registrada.' }));
+        const component = reloadPos(PENDING);
+        await settle();
+
+        assert.equal(component.hasResult, false);
+        assert.equal(component.copyLoadFailed, false);
+        assert.equal(component.canCloseResult, true);
+    });
+
+    it('opens a clean POS when nothing is pending', () => {
+        rawbtDevice();
+        const calls = server(() => json(500, {}));
+
+        const component = reloadPos(null);
+
+        assert.equal(component.hasResult, false);
+        assert.equal(component.canCloseResult, true);
+        assert.equal(calls.length, 0);
     });
 });

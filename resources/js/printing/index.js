@@ -10,6 +10,9 @@
  * driver lo que responde (URLs HTML o ESC/POS en base64) y devuelve esa
  * respuesta: con job "customer" trae además la copia de caja ("copy"), que el
  * POS imprime después con printPayload() y registra con recordCashCopy().
+ * Tras una recarga en la pausa, fetchCashCopy() la pide de nuevo. Si la copia
+ * ya quedó registrada (otra pestaña), el servidor responde 409: el error lleva
+ * alreadyRecorded.
  */
 import browserDriver from './browser-driver.js';
 import rawbtDriver from './rawbt-driver.js';
@@ -115,22 +118,22 @@ export function printPayload(payload) {
     return DRIVERS[name].driver.print(payload);
 }
 
-/** POST JSON al servidor con tope de tiempo; devuelve la respuesta ok o lanza un error para el usuario. */
-async function post(url, body, csrf, failure) {
+/** Petición JSON al servidor con tope de tiempo (POST con body, GET sin él); devuelve la respuesta ok o lanza un error para el usuario. */
+async function send(url, body, csrf, failure) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     let response;
 
     try {
         response = await fetch(url, {
-            method: 'POST',
+            method: body === null ? 'GET' : 'POST',
             headers: {
-                'Content-Type': 'application/json',
+                ...(body === null ? {} : { 'Content-Type': 'application/json' }),
                 Accept: 'application/json',
                 'X-CSRF-TOKEN': csrf,
                 'X-Requested-With': 'XMLHttpRequest',
             },
-            body: JSON.stringify(body),
+            ...(body === null ? {} : { body: JSON.stringify(body) }),
             signal: controller.signal,
         });
     } catch {
@@ -141,6 +144,9 @@ async function post(url, body, csrf, failure) {
 
     if (response.status === 419) {
         throw new Error('La sesión expiró. Recarga la página para imprimir.');
+    }
+    if (response.status === 409) {
+        throw Object.assign(new Error('La copia de caja de esta venta ya quedó registrada.'), { alreadyRecorded: true });
     }
     if (!response.ok) {
         throw new Error(failure);
@@ -156,7 +162,7 @@ async function post(url, body, csrf, failure) {
  * @returns la respuesta del servidor (con "copy" si job es customer)
  */
 export async function print(url, job, csrf) {
-    const response = await post(url, { job, driver: currentDriver(), feed: feedLines() }, csrf, 'No se pudo preparar la impresión. Inténtalo de nuevo.');
+    const response = await send(url, { job, driver: currentDriver(), feed: feedLines() }, csrf, 'No se pudo preparar la impresión. Inténtalo de nuevo.');
     const payload = await response.json();
     await printPayload(payload);
     return payload;
@@ -167,5 +173,16 @@ export async function print(url, job, csrf) {
  * @param {string} url POST /ventas/{venta}/impresiones/copia
  */
 export async function recordCashCopy(url, outcome, driver, csrf) {
-    await post(url, { outcome, driver }, csrf, 'No se pudo registrar la copia de caja.');
+    await send(url, { outcome, driver }, csrf, 'No se pudo registrar la copia de caja.');
+}
+
+/**
+ * La copia de caja pendiente tras una recarga (P-48), con el driver y el
+ * avance de papel de este dispositivo. No la registra ni la imprime.
+ * @param {string} url GET /ventas/{venta}/impresiones/copia
+ */
+export async function fetchCashCopy(url, csrf) {
+    const query = new URLSearchParams({ driver: currentDriver(), feed: String(feedLines()) });
+    const response = await send(`${url}?${query}`, null, csrf, 'No se pudo preparar la copia de caja.');
+    return response.json();
 }

@@ -98,6 +98,7 @@ Route::middleware(['auth', 'gestion.session', 'branch.active', 'mode:sale'])->gr
     Route::get('/ventas/{sale}', [SaleController::class, 'show'])->name('pos.sales.show');
     Route::get('/ventas/{sale}/ticket', [SalePrintController::class, 'show'])->name('pos.sales.ticket');
     Route::post('/ventas/{sale}/impresiones', [SalePrintController::class, 'store'])->name('pos.sales.prints.store');
+    Route::get('/ventas/{sale}/impresiones/copia', [SalePrintController::class, 'copyPayload'])->name('pos.sales.prints.copy.show');
     Route::post('/ventas/{sale}/impresiones/copia', [SalePrintController::class, 'copy'])->name('pos.sales.prints.copy');
     Route::post('/ventas/{sale}/anular', [SaleController::class, 'void'])->name('pos.sales.void');
 
